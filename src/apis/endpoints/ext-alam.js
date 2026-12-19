@@ -58,11 +58,4 @@ export default [
     example: { source: 'Intl', data: { zona: 'Asia/Makassar', tanggal: '2026-12-19', jam: '16:30:00', hari: 'Sabtu', offset_utc: '+08:00' } },
     fields: [['data.jam', 'string', 'Jam lokal HH:mm:ss.'], ['data.offset_utc', 'string', 'Selisih dari UTC.']],
   }),
-  ext({
-    slug: 'nasa-apod', name: 'NASA Foto Astronomi Harian', category: 'Alam & Lokasi', icon: 'Rocket',
-    description: 'Foto atau video astronomi pilihan NASA (Astronomy Picture of the Day) beserta penjelasannya.',
-    params: [['date', 'string', false, 'Tanggal YYYY-MM-DD. Default hari ini.', '2026-12-01']],
-    example: { source: 'NASA APOD', data: { tanggal: '2026-12-01', judul: 'The Pillars of Creation', penjelasan: '...', jenis: 'image', url: 'https://apod.nasa.gov/...', url_hd: '', hak_cipta: '' } },
-    fields: [['data.url', 'string', 'URL gambar/video.'], ['data.penjelasan', 'string', 'Penjelasan (Inggris).']],
-  }),
 ];
