@@ -15346,11 +15346,16 @@ async function handleSnippet(req, res, routeKey, idOverride = "") {
 
 
 // ===============================
-// AKUN PENGGUNA — login Google, API key per user, kuota harian
-// Env: GOOGLE_CLIENT_ID (wajib), URLDATABASE (wajib), USER_SECRET (opsional; default memakai ADMIN_SECRET/ADMIN_PASSWORD),
+// AKUN PENGGUNA — login Google / GitHub, API key per user, kuota harian
+// Env: GOOGLE_CLIENT_ID dan/atau GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET (minimal salah satu penyedia login),
+//      URLDATABASE (wajib), USER_SECRET (opsional; default memakai ADMIN_SECRET/ADMIN_PASSWORD),
+//      GITHUB_REDIRECT_URI (opsional; default https://<host>/api/auth/github/callback),
 //      USER_DAILY_LIMIT (default 100 request/hari/user), REQUIRE_LOGIN=0 untuk mematikan gerbang login.
-//   GET  /api/auth/config           -> {enabled, clientId, dailyLimit}
+//   GET  /api/auth/config           -> {enabled, clientId, github, dailyLimit}
 //   POST /api/auth/google           -> tukar Google ID token dengan sesi
+//   GET  /api/auth/github/start     -> mulai login GitHub (redirect ke GitHub)
+//   GET  /api/auth/github/callback  -> callback OAuth GitHub (redirect balik ke website dengan tiket sekali pakai)
+//   POST /api/auth/github/exchange  -> tukar tiket sekali pakai dengan sesi
 //   GET  /api/auth/me               -> profil + pemakaian (header x-user-token)
 //   POST /api/auth/regenerate       -> buat ulang API key
 //   GET  /api/auth/admin-users      -> daftar user (admin)
@@ -15359,7 +15364,9 @@ async function handleSnippet(req, res, routeKey, idOverride = "") {
 // ===============================
 const USER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const userSecret = () => String(process.env.USER_SECRET || process.env.ADMIN_SECRET || process.env.ADMIN_PASSWORD || "");
-const authReady = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.URLDATABASE && userSecret());
+const googleReady = () => !!process.env.GOOGLE_CLIENT_ID;
+const githubReady = () => !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
+const authReady = () => !!((googleReady() || githubReady()) && process.env.URLDATABASE && userSecret());
 const userDefaultLimit = () => Math.max(1, parseInt(process.env.USER_DAILY_LIMIT, 10) || 100);
 const WIB_MS = 7 * 3600 * 1000;
 const userDay = () => new Date(Date.now() + WIB_MS).toISOString().slice(0, 10); // reset tengah malam WIB
@@ -15388,6 +15395,7 @@ async function usersCol() {
   if (!usersIndexed) {
     usersIndexed = true;
     col.createIndex({ apikey: 1 }, { unique: true, sparse: true }).catch(() => { usersIndexed = false; });
+    col.createIndex({ githubId: 1 }, { unique: true, sparse: true }).catch(() => { usersIndexed = false; });
   }
   return col;
 }
@@ -15412,6 +15420,143 @@ async function googleVerify(idToken) {
   const verified = data.email_verified === true || data.email_verified === "true";
   if (data.aud !== process.env.GOOGLE_CLIENT_ID || !okIss || !verified || Number(data.exp) * 1000 < Date.now() || !data.sub) throw new Error("Token Google tidak valid.");
   return { sub: String(data.sub), email: String(data.email || ""), name: String(data.name || data.email || "Pengguna"), picture: String(data.picture || "") };
+}
+
+// ---------- Login GitHub (OAuth Authorization Code) ----------
+// Alur: /github/start (set cookie state, redirect ke GitHub) -> /github/callback (cek state, tukar code di server,
+// ambil profil + email terverifikasi, buat/tautkan akun) -> redirect ke website dengan tiket sekali pakai (60 dtk)
+// -> website memanggil /github/exchange untuk mendapat token sesi. Token sesi tidak pernah lewat URL.
+const GH_STATE_COOKIE = "samapi_gh_state";
+const GH_TICKET_TTL_MS = 60 * 1000;
+const githubRedirectUri = (req) => process.env.GITHUB_REDIRECT_URI
+  || `https://${String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim()}/api/auth/github/callback`;
+const ghApiHeaders = (token) => ({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "SamApi", "X-GitHub-Api-Version": "2022-11-28" });
+
+function readCookie(req, name) {
+  for (const part of String(req.headers.cookie || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) { try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return ""; } }
+  }
+  return "";
+}
+function redirectTo(res, location) {
+  res.statusCode = 302;
+  res.setHeader("Location", location);
+  res.end();
+}
+const ghDone = (res, query) => redirectTo(res, `/?${query}#/`);
+const ghFail = (res, message) => ghDone(res, `gh_error=${encodeURIComponent(message)}`);
+
+function ghTicketMake(sub) {
+  const p = Buffer.from(JSON.stringify({ s: String(sub), n: crypto.randomBytes(12).toString("base64url"), e: Date.now() + GH_TICKET_TTL_MS })).toString("base64url");
+  return `${p}.${userMac(`gt.${p}`)}`;
+}
+function ghTicketRead(ticket) {
+  const [p, sig] = String(ticket || "").split(".");
+  if (!p || !sig) return null;
+  const want = Buffer.from(userMac(`gt.${p}`)); const got = Buffer.from(sig);
+  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
+  try {
+    const o = JSON.parse(Buffer.from(p, "base64url").toString());
+    return o && o.s && o.n && Number(o.e) >= Date.now() ? o : null;
+  } catch { return null; }
+}
+let ghTicketsIndexed = false;
+async function ghTicketConsume(nonce) { // true hanya untuk pemakaian pertama (id unik di MongoDB)
+  const m = await getStatsMongo();
+  if (!m) return false;
+  const col = m.db.collection("auth_tickets");
+  if (!ghTicketsIndexed) {
+    ghTicketsIndexed = true;
+    col.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }).catch(() => { ghTicketsIndexed = false; });
+  }
+  try { await col.insertOne({ _id: nonce, expiresAt: new Date(Date.now() + 5 * 60 * 1000) }); return true; } catch { return false; }
+}
+
+async function githubExchangeCode(req, code) {
+  const clientId = process.env.GITHUB_CLIENT_ID; const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+  const { data } = await axios.post("https://github.com/login/oauth/access_token",
+    { client_id: clientId, client_secret: clientSecret, code, redirect_uri: githubRedirectUri(req) },
+    { headers: { Accept: "application/json" }, timeout: 8000 });
+  const accessToken = data?.access_token;
+  if (!accessToken) throw new Error("Kode GitHub tidak valid atau sudah kedaluwarsa.");
+  try {
+    const [me, emails] = await Promise.all([
+      axios.get("https://api.github.com/user", { headers: ghApiHeaders(accessToken), timeout: 8000 }),
+      axios.get("https://api.github.com/user/emails", { headers: ghApiHeaders(accessToken), timeout: 8000 })
+    ]);
+    const primary = (Array.isArray(emails.data) ? emails.data : []).find((e) => e.primary && e.verified);
+    if (!me.data?.id || !primary?.email) throw new Error("Akun GitHub belum punya email utama yang terverifikasi.");
+    return { id: Number(me.data.id), login: String(me.data.login || ""), name: String(me.data.name || me.data.login || "Pengguna"), picture: String(me.data.avatar_url || ""), email: String(primary.email) };
+  } finally { // token GitHub tidak disimpan; cabut sebisanya
+    axios.delete(`https://api.github.com/applications/${clientId}/token`, { auth: { username: clientId, password: clientSecret }, headers: ghApiHeaders(accessToken), data: { access_token: accessToken }, timeout: 5000 }).catch(() => {});
+  }
+}
+
+// Akun GitHub ditautkan ke akun yang sudah ada bila email utama terverifikasinya sama (mis. akun Google),
+// sehingga satu orang tidak mendapat dua kuota dan akun yang diblokir tidak bisa lolos lewat GitHub.
+async function githubUpsertUser(col, gh) {
+  const now = new Date();
+  let u = await col.findOne({ githubId: gh.id })
+    || await col.findOne({ email: gh.email }, { collation: { locale: "en", strength: 2 } });
+  if (u) {
+    const set = { githubId: gh.id, githubLogin: gh.login, lastLoginAt: now };
+    if (!u.picture && gh.picture) set.picture = gh.picture;
+    await col.updateOne({ _id: u._id }, { $set: set });
+    return { ...u, ...set };
+  }
+  const _id = `gh:${gh.id}`;
+  await col.updateOne({ _id }, {
+    $set: { email: gh.email, name: gh.name, picture: gh.picture, githubId: gh.id, githubLogin: gh.login, lastLoginAt: now },
+    $setOnInsert: { apikey: userNewKey(), createdAt: now, used: 0, usageDay: userDay(), total: 0 }
+  }, { upsert: true });
+  return col.findOne({ _id });
+}
+
+async function handleGithubAuth(req, res, action, col) {
+  if (!githubReady()) {
+    if (action === "exchange") return res.status(503).json({ status: false, message: "Login GitHub belum dikonfigurasi." });
+    return ghFail(res, "Login GitHub belum dikonfigurasi.");
+  }
+
+  if (action === "start" && req.method === "GET") {
+    const state = crypto.randomBytes(24).toString("base64url");
+    res.setHeader("Set-Cookie", `${GH_STATE_COOKIE}=${state}; Max-Age=600; Path=/api/auth/github; HttpOnly; Secure; SameSite=Lax`);
+    const q = new URLSearchParams({ client_id: process.env.GITHUB_CLIENT_ID, redirect_uri: githubRedirectUri(req), scope: "read:user user:email", state });
+    return redirectTo(res, `https://github.com/login/oauth/authorize?${q}`);
+  }
+
+  if (action === "callback" && req.method === "GET") {
+    res.setHeader("Set-Cookie", `${GH_STATE_COOKIE}=; Max-Age=0; Path=/api/auth/github; HttpOnly; Secure; SameSite=Lax`);
+    const url = new URL(req.url, "http://x");
+    if (url.searchParams.get("error")) return ghFail(res, "Login GitHub dibatalkan.");
+    const code = String(url.searchParams.get("code") || ""); const state = String(url.searchParams.get("state") || "");
+    const cookieState = readCookie(req, GH_STATE_COOKIE);
+    const a = Buffer.from(state); const b = Buffer.from(cookieState);
+    if (!code || !state || a.length !== b.length || !crypto.timingSafeEqual(a, b)) return ghFail(res, "Sesi login GitHub tidak valid. Coba login lagi.");
+    try {
+      const gh = await githubExchangeCode(req, code);
+      const u = await githubUpsertUser(col, gh);
+      if (u.banned) return ghFail(res, "Akun ini diblokir oleh admin.");
+      return ghDone(res, `gh_ticket=${encodeURIComponent(ghTicketMake(u._id))}`);
+    } catch (e) {
+      console.error("github-auth:", e?.message || e);
+      return ghFail(res, /email/i.test(e?.message || "") ? e.message : "Verifikasi GitHub gagal. Coba login lagi.");
+    }
+  }
+
+  if (action === "exchange" && req.method === "POST") {
+    const { ticket } = await adminBody(req);
+    const t = ghTicketRead(ticket);
+    if (!t || !(await ghTicketConsume(t.n))) return res.status(401).json({ status: false, message: "Tiket login tidak valid atau sudah dipakai. Coba login lagi." });
+    const u = await col.findOne({ _id: t.s });
+    if (!u) return res.status(401).json({ status: false, message: "Akun tidak ditemukan." });
+    if (u.banned) return res.status(403).json({ status: false, message: "Akun ini diblokir oleh admin." });
+    return res.status(200).json({ status: true, token: userMakeToken(u._id), user: userPublic(u) });
+  }
+
+  res.setHeader("Allow", "GET, POST");
+  return res.status(404).json({ status: false, message: "Endpoint auth tidak ditemukan." });
 }
 
 // Biaya kuota harian per request:
@@ -15514,13 +15659,16 @@ async function handleAuth(req, res, routeKey) {
   const fail = (code, message) => res.status(code).json({ status: false, message });
   try {
     if (sub === "config" && req.method === "GET") {
-      return res.status(200).json({ status: true, enabled: authReady(), clientId: authReady() ? process.env.GOOGLE_CLIENT_ID : "", dailyLimit: userDefaultLimit() });
+      return res.status(200).json({ status: true, enabled: authReady(), clientId: authReady() && googleReady() ? process.env.GOOGLE_CLIENT_ID : "", github: authReady() && githubReady(), dailyLimit: userDefaultLimit() });
     }
-    if (!authReady()) return fail(503, "Login belum dikonfigurasi (GOOGLE_CLIENT_ID / URLDATABASE belum diatur).");
+    if (!authReady()) return fail(503, "Login belum dikonfigurasi (GOOGLE_CLIENT_ID atau GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET, dan URLDATABASE belum diatur).");
     const col = await usersCol();
     if (!col) return fail(503, "Database belum tersedia.");
 
+    if (sub.startsWith("github/")) return handleGithubAuth(req, res, sub.slice("github/".length), col);
+
     if (sub === "google" && req.method === "POST") {
+      if (!googleReady()) return fail(503, "Login Google belum dikonfigurasi.");
       const { credential } = await adminBody(req);
       if (!credential || typeof credential !== "string") return fail(400, "Token Google tidak ada.");
       let g;
@@ -15585,7 +15733,7 @@ async function handleCekLimit(req, res) {
   const fail = (code, message, extra = {}) => res.status(code).json({ status: false, message, ...extra });
   try {
     if (req.method !== "GET" && req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return fail(405, "Gunakan metode GET."); }
-    if (!authReady()) return fail(503, "Sistem akun belum aktif (GOOGLE_CLIENT_ID / URLDATABASE belum diatur).");
+    if (!authReady()) return fail(503, "Sistem akun belum aktif (penyedia login / URLDATABASE belum diatur).");
     const ip = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "").split(",")[0].trim();
     const { n, reset } = await adminRateHit(`cek-limit|ip:${ip}`, 60_000); // anti tebak-tebak key
     if (n > 30) {

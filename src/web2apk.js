@@ -92,8 +92,8 @@ function panelHtml() {
   if (!isLoggedIn()) {
     return `<div class="text-center"><span class="iconbox mx-auto mb-5 h-14 w-14" style="--tile:rgb(var(--yellow));--tile-fg:#14102b">${icon('Lock', 'h-6 w-6')}</span>
       <h2 class="text-xl">Login dulu untuk membuat APK</h2>
-      <p class="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">Masuk dengan Google. Gratis, dan kamu langsung mendapat kuota harian.</p>
-      <button data-login class="btn btn-gold mt-6 w-full sm:w-auto">${icon('LogIn', 'h-4 w-4')} Login dengan Google</button></div>`;
+      <p class="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">Masuk dengan Google atau GitHub. Gratis, dan kamu langsung mendapat kuota harian.</p>
+      <button data-login class="btn btn-gold mt-6 w-full sm:w-auto">${icon('LogIn', 'h-4 w-4')} Login</button></div>`;
   }
   return W.phase === 'form' ? formHtml() : progressHtml();
 }
