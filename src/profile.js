@@ -20,8 +20,8 @@ function loggedOut() {
     <div class="card page-enter p-7 text-center sm:p-10">
       <span class="iconbox mx-auto mb-6 h-16 w-16" style="--tile:rgb(var(--yellow));--tile-fg:#14102b">${icon('UserRound', 'h-7 w-7')}</span>
       <h1 class="text-3xl">Profil kamu</h1>
-      <p class="mx-auto mt-3 max-w-sm text-sm leading-7 text-muted">Login dengan Google untuk membuka semua endpoint, melihat API key pribadi, dan memantau sisa kuota harian.</p>
-      <button data-login class="btn btn-gold mt-8 w-full sm:w-auto">${icon('LogIn', 'h-4 w-4')} Login dengan Google</button>
+      <p class="mx-auto mt-3 max-w-sm text-sm leading-7 text-muted">Login dengan Google atau GitHub untuk membuka semua endpoint, melihat API key pribadi, dan memantau sisa kuota harian.</p>
+      <button data-login class="btn btn-gold mt-8 w-full sm:w-auto">${icon('LogIn', 'h-4 w-4')} Login</button>
     </div></main>`;
 }
 
@@ -36,7 +36,7 @@ function loggedIn(u) {
       <section class="card flex flex-col items-center gap-4 p-6 text-center sm:flex-row sm:p-8 sm:text-left">
         <span class="shrink-0">${avatar(u, 'h-20 w-20 sm:h-24 sm:w-24 !border-[3px]')}</span>
         <div class="min-w-0 flex-1">
-          <span class="sticker mb-2 text-xs">${icon('BadgeCheck', 'h-3.5 w-3.5')} Akun Google</span>
+          <span class="sticker mb-2 text-xs">${icon('BadgeCheck', 'h-3.5 w-3.5')} Akun terverifikasi</span>
           <h1 class="truncate text-[clamp(1.5rem,5vw,2.25rem)]">${esc(u.name)}</h1>
           <p class="truncate text-sm text-muted">${esc(u.email)}</p>
           <p class="mt-1 text-xs text-dim">Bergabung ${fmtDate(u.createdAt)}</p>

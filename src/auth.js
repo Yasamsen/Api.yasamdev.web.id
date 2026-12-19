@@ -55,12 +55,35 @@ export async function refreshUser() {
   return auth.user;
 }
 
+/* Setelah login GitHub, server mengarahkan balik ke /?gh_ticket=... (tiket sekali pakai, 60 detik)
+   atau /?gh_error=.... Tiket ditukar dengan sesi lewat POST dan parameternya langsung dihapus dari URL. */
+async function consumeGithubRedirect() {
+  let ticket = '';
+  let error = '';
+  try {
+    const p = new URLSearchParams(window.location.search);
+    ticket = p.get('gh_ticket') || '';
+    error = p.get('gh_error') || '';
+    if (!ticket && !error) return;
+    p.delete('gh_ticket'); p.delete('gh_error');
+    const qs = p.toString();
+    history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+  } catch { return; }
+  if (error) { toast(error); return; }
+  try {
+    const d = await post('github/exchange', { ticket });
+    setSession(d.token, d.user);
+    toast(`Halo, ${d.user.name.split(' ')[0]}! Kamu sudah login.`);
+  } catch (e) { toast(e.message); }
+}
+
 export async function initAuth() {
   try {
     const r = await fetch('/api/auth/config', { cache: 'no-store' });
     auth.cfg = await r.json();
   } catch { auth.cfg = { enabled: false }; }
   auth.ready = true;
+  await consumeGithubRedirect();
   if (auth.token) await refreshUser(); else emit();
 }
 
@@ -126,7 +149,12 @@ export async function openLogin(reason = '') {
   if (document.getElementById('login-modal')) return;
   if (!auth.ready) await initAuth();
   const limit = auth.cfg?.dailyLimit || 100;
-  const enabled = !!auth.cfg?.enabled && !!auth.cfg?.clientId;
+  const hasGoogle = !!auth.cfg?.enabled && !!auth.cfg?.clientId;
+  const hasGithub = !!auth.cfg?.enabled && !!auth.cfg?.github;
+  const enabled = hasGoogle || hasGithub;
+  const githubBtn = hasGithub
+    ? `<a href="/api/auth/github/start" class="btn btn-ghost w-full max-w-[300px] justify-center !rounded-full"><svg viewBox="0 0 16 16" class="h-4 w-4" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Lanjut dengan GitHub</a>`
+    : '';
   const m = document.createElement('div');
   m.id = 'login-modal'; m.className = 'amodal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-labelledby', 'login-title');
   m.innerHTML = `<div class="amodal-bg" data-lclose></div>
@@ -134,21 +162,24 @@ export async function openLogin(reason = '') {
       <button data-lclose class="iconbtn absolute right-4 top-4" aria-label="Tutup">${icon('X', 'h-4 w-4')}</button>
       <span class="iconbox mb-5 h-14 w-14" style="--tile:rgb(var(--yellow));--tile-fg:#14102b">${icon('LockOpen', 'h-6 w-6')}</span>
       <h2 id="login-title" class="text-2xl">Masuk ke SamApi</h2>
-      <p class="mt-2 text-sm leading-6 text-muted">${esc(reason) || 'Login dengan Google untuk membuka semua endpoint. Kamu langsung mendapat API key pribadi.'}</p>
+      <p class="mt-2 text-sm leading-6 text-muted">${esc(reason) || 'Login dengan Google atau GitHub untuk membuka semua endpoint. Kamu langsung mendapat API key pribadi.'}</p>
       <ul class="mt-5 grid gap-2 text-[13px] font-semibold text-muted">
         <li class="flex items-center gap-2.5">${icon('Check', 'h-4 w-4 shrink-0 text-ok')} Semua endpoint terbuka, tinggal klik “Send request”</li>
         <li class="flex items-center gap-2.5">${icon('Check', 'h-4 w-4 shrink-0 text-ok')} API key pribadi untuk bot &amp; script</li>
         <li class="flex items-center gap-2.5">${icon('Check', 'h-4 w-4 shrink-0 text-ok')} Kuota ${limit} request per hari, gratis</li>
       </ul>
-      <div class="mt-6 flex min-h-[44px] justify-center" id="g-btn">${enabled ? '<div class="skeleton !bg-fg/10 h-11 w-64 !rounded-full"></div>' : ''}</div>
-      <p id="login-msg" class="mt-4 text-center text-xs font-bold ${enabled ? 'text-muted' : 'text-red-400'}">${enabled ? '' : 'Login belum aktif: GOOGLE_CLIENT_ID belum diatur di server.'}</p>
+      <div class="mt-6 flex flex-col items-center gap-3">
+        <div class="flex min-h-[44px] w-full justify-center" id="g-btn">${hasGoogle ? '<div class="skeleton !bg-fg/10 h-11 w-64 !rounded-full"></div>' : ''}</div>
+        ${githubBtn}
+      </div>
+      <p id="login-msg" class="mt-4 text-center text-xs font-bold ${enabled ? 'text-muted' : 'text-red-400'}">${enabled ? '' : 'Login belum aktif: penyedia login (Google / GitHub) belum diatur di server.'}</p>
     </div>`;
   document.body.appendChild(m);
   refreshIcons();
   requestAnimationFrame(() => m.classList.add('in'));
   m.addEventListener('click', (e) => { if (e.target.closest('[data-lclose]')) closeLogin(); });
   document.addEventListener('keydown', escClose);
-  if (!enabled) return;
+  if (!hasGoogle) return;
   try {
     await loadGsi();
     window.google.accounts.id.initialize({ client_id: auth.cfg.clientId, callback: onCredential, auto_select: false, cancel_on_tap_outside: true });
@@ -183,7 +214,7 @@ export function mobileAccountHtml() {
     const pct = Math.min(100, Math.round(((u.used || 0) / (u.limit || 100)) * 100));
     return `<button data-nav="/profile" class="mrow w-full"><span class="shrink-0">${avatar(u, 'h-10 w-10')}</span><span class="min-w-0 flex-1 text-left"><span class="block truncate text-[15px] font-extrabold leading-5">${esc(u.name)}</span><span class="mt-0.5 block truncate text-[11px] font-semibold leading-4 text-muted">Profil &amp; API key · ${pct}% kuota terpakai</span></span>${icon('ChevronRight', 'h-4 w-4 text-dim')}</button>`;
   }
-  return `<button data-login class="mrow w-full"><span class="iconbox h-10 w-10 shrink-0" style="--tile:rgb(var(--yellow));--tile-fg:#14102b">${icon('LogIn', 'h-5 w-5')}</span><span class="min-w-0 flex-1 text-left"><span class="block text-[15px] font-extrabold leading-5">Login dengan Google</span><span class="mt-0.5 block text-[11px] font-semibold leading-4 text-muted">Buka semua endpoint &amp; dapatkan API key</span></span></button>`;
+  return `<button data-login class="mrow w-full"><span class="iconbox h-10 w-10 shrink-0" style="--tile:rgb(var(--yellow));--tile-fg:#14102b">${icon('LogIn', 'h-5 w-5')}</span><span class="min-w-0 flex-1 text-left"><span class="block text-[15px] font-extrabold leading-5">Login</span><span class="mt-0.5 block text-[11px] font-semibold leading-4 text-muted">Buka semua endpoint &amp; dapatkan API key</span></span></button>`;
 }
 
 /* ---------- panel “Try this API” ---------- */
@@ -191,7 +222,7 @@ export function tryAuthHtml() {
   if (!isLoggedIn()) {
     return `<div class="mb-5 flex flex-col gap-3 rounded-2xl border-2 border-dashed border-ink bg-yellow/20 p-4 sm:flex-row sm:items-center">
       <span class="iconbox h-10 w-10 shrink-0" style="--tile:rgb(var(--yellow));--tile-fg:#14102b">${icon('Lock', 'h-4 w-4')}</span>
-      <div class="min-w-0 flex-1"><p class="text-sm font-extrabold">Login untuk memakai endpoint</p><p class="mt-0.5 text-xs leading-5 text-muted">Masuk dengan Google, lalu endpoint terbuka otomatis. Gratis, ada API key pribadi.</p></div>
+      <div class="min-w-0 flex-1"><p class="text-sm font-extrabold">Login untuk memakai endpoint</p><p class="mt-0.5 text-xs leading-5 text-muted">Masuk dengan Google atau GitHub, lalu endpoint terbuka otomatis. Gratis, ada API key pribadi.</p></div>
       <button data-login class="btn btn-gold btn-sm w-full sm:w-auto">${icon('LogIn', 'h-3.5 w-3.5')} Login</button></div>`;
   }
   const u = auth.user; const left = Math.max(0, (u.limit || 0) - (u.used || 0));

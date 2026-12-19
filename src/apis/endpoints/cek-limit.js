@@ -41,7 +41,7 @@ export default {
 
   responseFields: [
     { name: "status", type: "boolean", description: "true jika key valid." },
-    { name: "data.username", type: "string", description: "Nama akun Google pemilik key." },
+    { name: "data.username", type: "string", description: "Nama akun (Google/GitHub) pemilik key." },
     { name: "data.email", type: "string", description: "Email pemilik (sebagian disensor)." },
     { name: "data.banned", type: "boolean", description: "true jika akun diblokir admin." },
     { name: "data.limit.daily", type: "number", description: "Batas request per hari." },
