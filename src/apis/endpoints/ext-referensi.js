@@ -17,7 +17,7 @@ export default [
   }),
   ext({
     slug: 'translate', name: 'Terjemahan', category: 'Referensi', icon: 'Languages',
-    description: 'Terjemahkan teks pendek (maks 500 karakter) antar bahasa. Gunakan from=auto untuk deteksi otomatis.',
+    description: 'Terjemahkan teks pendek (maks 500 karakter) antar bahasa. Gunakan from=auto untuk deteksi otomatis. Memakai kuota gratis MyMemory, jadi sesekali bisa terkena batas permintaan (HTTP 429).',
     params: [
       ['text', 'string', true, 'Teks yang diterjemahkan.', 'Good morning'],
       ['from', 'string', false, 'Kode bahasa asal. Default en.', 'en'],
@@ -55,12 +55,12 @@ export default [
   }),
   ext({
     slug: 'hari-libur', name: 'Hari Libur Nasional', category: 'Referensi', icon: 'CalendarCheck',
-    description: 'Daftar hari libur nasional per tahun untuk Indonesia atau negara lain.',
+    description: 'Daftar hari libur nasional per tahun untuk Indonesia atau negara lain. Data bersumber dari Nager.Date dan belum tentu mencakup cuti bersama atau semua hari besar keagamaan; cek SKB 3 Menteri untuk daftar resmi.',
     params: [
       ['year', 'number', false, 'Tahun. Default tahun ini.', 2026],
       ['country', 'string', false, 'Kode negara 2 huruf. Default ID.', 'ID'],
     ],
-    example: { source: 'Nager.Date', data: [{ tanggal: '2026-08-17', nama_lokal: 'Hari Kemerdekaan', nama: 'Independence Day', nasional: true }] },
+    example: { source: 'Nager.Date', data: [{ tanggal: '2026-08-17', nama_lokal: 'Hari Ulang Tahun Kemerdekaan Republik Indonesia', nama: 'Independence Day', nasional: true }] },
     fields: [['data', 'array', 'Daftar hari libur.']],
   }),
 ];
