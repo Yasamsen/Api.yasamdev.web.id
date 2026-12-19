@@ -133,7 +133,14 @@ export const remote = {
   // ---------- Referensi ----------
   negara: async (q) => {
     const name = str(q, 'name', { required: true, max: 80 });
-    const list = await getJson(`https://restcountries.com/v3.1/name/${enc(name)}?fields=name,capital,region,population,area,languages,currencies,flags,timezones,cca2`);
+    const base = `https://restcountries.com/v3.1/name/${enc(name)}`;
+    let list;
+    try {
+      list = await getJson(`${base}?fields=name,capital,region,population,area,languages,currencies,flags,timezones,cca2`);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      list = await getJson(base); // cadangan tanpa filter field
+    }
     if (!Array.isArray(list) || !list.length) throw new ApiError(404, 'Negara tidak ditemukan.');
     const l = name.toLowerCase();
     const c = list.find((x) => x.name?.common?.toLowerCase() === l || x.cca2?.toLowerCase() === l) || list[0];
@@ -171,7 +178,9 @@ export const remote = {
     const text = str(q, 'text', { required: true, max: 500 });
     const from = lang(q, 'from', 'en');
     const to = lang(q, 'to', 'id');
-    const d = await getJson(`https://api.mymemory.translated.net/get?${qs({ q: text, langpair: `${from}|${to}` })}`);
+    // Kuota anonim MyMemory sering habis di IP server bersama; isi env MYMEMORY_EMAIL (email apa pun) untuk kuota lebih besar.
+    const params = { q: text, langpair: `${from}|${to}`, ...(process.env.MYMEMORY_EMAIL ? { de: process.env.MYMEMORY_EMAIL } : {}) };
+    const d = await getJson(`https://api.mymemory.translated.net/get?${qs(params)}`);
     if (Number(d.responseStatus) !== 200) throw new ApiError(502, String(d.responseDetails || 'Terjemahan gagal.'));
     return { source: 'MyMemory', data: { teks: text, dari: from, ke: to, hasil: d.responseData?.translatedText || '', akurasi: d.responseData?.match ?? null } };
   },
@@ -317,17 +326,6 @@ export const remote = {
     };
   },
 
-  'nasa-apod': async (q) => {
-    const date = str(q, 'date', { max: 10 });
-    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ApiError(400, 'Format "date" harus YYYY-MM-DD.');
-    const d = await getJson(`https://api.nasa.gov/planetary/apod?${qs({ api_key: process.env.NASA_API_KEY || 'DEMO_KEY', ...(date ? { date } : {}) })}`, { timeout: 9000 });
-    if (!d?.title) throw new ApiError(502, 'Data NASA tidak tersedia.');
-    return {
-      source: 'NASA APOD',
-      data: { tanggal: d.date, judul: d.title, penjelasan: d.explanation, jenis: d.media_type, url: d.url, url_hd: d.hdurl || '', hak_cipta: d.copyright || '' },
-    };
-  },
-
   // ---------- Hiburan ----------
   trivia: async (q) => {
     const amount = num(q, 'amount', { def: 5, min: 1, max: 10, int: true });
@@ -414,13 +412,18 @@ export const remote = {
   'anime-info': async (q) => {
     const query = str(q, 'q', { required: true, max: 100 });
     const limit = num(q, 'limit', { def: 5, min: 1, max: 10, int: true });
-    const d = await getJson(`https://api.jikan.moe/v4/anime?${qs({ q: query, limit: String(limit), sfw: 'true' })}`);
+    const d = await getJson(`https://kitsu.io/api/edge/anime?${qs({ 'filter[text]': query, 'page[limit]': String(limit) })}`, { headers: { Accept: 'application/vnd.api+json' } });
+    const list = (Array.isArray(d.data) ? d.data : []).filter((a) => !a.attributes?.nsfw && a.attributes?.ageRating !== 'R18');
     return {
-      source: 'Jikan (MyAnimeList)',
-      data: (Array.isArray(d.data) ? d.data : []).map((a) => ({
-        id: a.mal_id, judul: a.title, judul_inggris: a.title_english || '', jenis: a.type, episode: a.episodes, status: a.status, skor: a.score, tahun: a.year,
-        genre: (a.genres || []).map((g) => g.name), sinopsis: a.synopsis || '', gambar: a.images?.jpg?.image_url || '', url: a.url,
-      })),
+      source: 'Kitsu',
+      data: list.map((a) => {
+        const t = a.attributes || {};
+        const rating = t.averageRating ? Number((Number(t.averageRating) / 10).toFixed(2)) : null;
+        return {
+          id: a.id, judul: t.canonicalTitle, judul_inggris: t.titles?.en || '', jenis: t.subtype, episode: t.episodeCount ?? null, status: t.status,
+          skor: rating, tayang_perdana: t.startDate || '', tamat: t.endDate || '', sinopsis: t.synopsis || '', gambar: t.posterImage?.small || '', url: `https://kitsu.io/anime/${t.slug}`,
+        };
+      }),
     };
   },
 
