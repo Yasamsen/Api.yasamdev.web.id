@@ -67,7 +67,7 @@ export default [
     slug: 'warna', name: 'Konversi Warna', category: 'Tools', icon: 'Palette',
     description: 'Ubah warna antar HEX, RGB, dan HSL, plus warna teks yang kontras dan rasio kontrasnya (WCAG).',
     params: [['color', 'string', true, 'HEX (ff8800 atau #f80) atau RGB (255,136,0).', 'ff8800']],
-    example: { source: 'lokal', data: { hex: '#ff8800', rgb: 'rgb(255, 136, 0)', hsl: 'hsl(32, 100%, 50%)', komponen: { r: 255, g: 136, b: 0, h: 32, s: 100, l: 50 }, luminansi: 0.4, teks_kontras: '#000000', rasio_kontras: 9.6 } },
+    example: { source: 'lokal', data: { hex: '#ff8800', rgb: 'rgb(255, 136, 0)', hsl: 'hsl(32, 100%, 50%)', komponen: { r: 255, g: 136, b: 0, h: 32, s: 100, l: 50 }, luminansi: 0.3887, teks_kontras: '#000000', rasio_kontras: 8.77 } },
     fields: [['data.teks_kontras', 'string', 'Warna teks yang terbaca di atas warna ini.']],
   }),
   ext({
@@ -95,7 +95,7 @@ export default [
     slug: 'umur', name: 'Hitung Umur & Weton', category: 'Tools', icon: 'Cake',
     description: 'Hitung umur tepat (tahun, bulan, hari), hari lahir, weton Jawa, dan berapa hari lagi ulang tahun.',
     params: [['lahir', 'string', true, 'Tanggal lahir YYYY-MM-DD.', '2000-08-17']],
-    example: { source: 'lokal (WIB)', data: { lahir: '2000-08-17', umur: { tahun: 26, bulan: 4, hari: 2 }, total_hari: 9620, hari_lahir: 'Kamis', weton: 'Kamis Pahing', ulang_tahun_berikutnya_hari_lagi: 241 } },
+    example: { source: 'lokal (WIB)', data: { lahir: '2000-08-17', umur: { tahun: 26, bulan: 4, hari: 3 }, total_hari: 9621, hari_lahir: 'Kamis', weton: 'Kamis Kliwon', ulang_tahun_berikutnya_hari_lagi: 240 } },
     fields: [['data.umur', 'object', 'Umur dalam tahun, bulan, hari.'], ['data.weton', 'string', 'Hari + pasaran Jawa.']],
   }),
   ext({
