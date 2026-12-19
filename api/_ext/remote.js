@@ -1,0 +1,464 @@
+// Endpoint yang mengambil data dari API publik gratis (tanpa API key).
+import crypto from 'node:crypto';
+import { ApiError, getJson, qs, enc, pad2, todayWIB, stripHtml, str, num, oneOf, geocode, geocodeMany } from './core.js';
+
+const WMO = {
+  0: 'Cerah', 1: 'Cerah berawan', 2: 'Berawan sebagian', 3: 'Mendung', 45: 'Berkabut', 48: 'Kabut beku',
+  51: 'Gerimis ringan', 53: 'Gerimis', 55: 'Gerimis lebat', 56: 'Gerimis beku ringan', 57: 'Gerimis beku lebat',
+  61: 'Hujan ringan', 63: 'Hujan sedang', 65: 'Hujan lebat', 66: 'Hujan beku ringan', 67: 'Hujan beku lebat',
+  71: 'Salju ringan', 73: 'Salju sedang', 75: 'Salju lebat', 77: 'Butiran salju',
+  80: 'Hujan singkat ringan', 81: 'Hujan singkat sedang', 82: 'Hujan singkat deras', 85: 'Salju singkat ringan', 86: 'Salju singkat lebat',
+  95: 'Badai petir', 96: 'Badai petir dengan es ringan', 99: 'Badai petir dengan es lebat',
+};
+const cuaca = (c) => WMO[c] || 'Tidak diketahui';
+
+function kategoriAqi(v) {
+  if (v == null) return 'Tidak diketahui';
+  if (v <= 50) return 'Baik';
+  if (v <= 100) return 'Sedang';
+  if (v <= 150) return 'Tidak sehat bagi kelompok sensitif';
+  if (v <= 200) return 'Tidak sehat';
+  if (v <= 300) return 'Sangat tidak sehat';
+  return 'Berbahaya';
+}
+
+const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+function shuffle(a) {
+  const r = [...a];
+  for (let i = r.length - 1; i > 0; i -= 1) { const j = crypto.randomInt(i + 1); [r[i], r[j]] = [r[j], r[i]]; }
+  return r;
+}
+const code3 = (q, name, def) => {
+  const v = String(q[name] ?? def).trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(v)) throw new ApiError(400, `Parameter "${name}" harus kode mata uang 3 huruf, mis. USD, IDR.`);
+  return v;
+};
+const lang = (q, name, def) => {
+  const v = String(q[name] ?? def).trim();
+  if (v.toLowerCase() === 'auto') return 'Autodetect';
+  if (!/^[a-zA-Z]{2,3}(-[a-zA-Z]{2})?$/.test(v)) throw new ApiError(400, `Parameter "${name}" harus kode bahasa, mis. en, id, ja.`);
+  return v;
+};
+const bmkgShake = (f) => (f ? `https://data.bmkg.go.id/DataMKG/TEWS/${f}` : '');
+
+export const remote = {
+  // ---------- Islami ----------
+  'jadwal-sholat': async (q) => {
+    const kota = str(q, 'kota', { required: true, max: 60 });
+    const negara = str(q, 'negara', { def: 'Indonesia', max: 60 });
+    const tanggal = str(q, 'tanggal', { max: 10 });
+    if (tanggal && !/^\d{2}-\d{2}-\d{4}$/.test(tanggal)) throw new ApiError(400, 'Format "tanggal" harus DD-MM-YYYY.');
+    const d = await getJson(`https://api.aladhan.com/v1/timingsByCity${tanggal ? `/${tanggal}` : ''}?${qs({ city: kota, country: negara, method: '20' })}`);
+    const t = d?.data?.timings;
+    if (!t) throw new ApiError(404, 'Jadwal untuk kota tersebut tidak ditemukan.');
+    return {
+      source: 'Aladhan (metode Kemenag RI)',
+      data: {
+        kota, negara, tanggal: d.data.date?.readable || '', zona_waktu: d.data.meta?.timezone || '',
+        jadwal: { imsak: t.Imsak, subuh: t.Fajr, terbit: t.Sunrise, dzuhur: t.Dhuhr, ashar: t.Asr, maghrib: t.Maghrib, isya: t.Isha },
+      },
+    };
+  },
+
+  quran: async (q) => {
+    const surah = num(q, 'surah', { required: true, min: 1, max: 114, int: true });
+    const ayat = num(q, 'ayat', { min: 1, max: 286, int: true });
+    const base = 'quran-uthmani,id.indonesian';
+    if (ayat) {
+      const d = await getJson(`https://api.alquran.cloud/v1/ayah/${surah}:${ayat}/editions/${base}`);
+      const [ar, id] = Array.isArray(d.data) ? d.data : [];
+      if (!ar || !id) throw new ApiError(404, 'Ayat tidak ditemukan.');
+      return {
+        source: 'Al Quran Cloud',
+        data: {
+          surah: { nomor: ar.surah.number, nama: ar.surah.englishName, nama_arab: ar.surah.name, arti: ar.surah.englishNameTranslation, jumlah_ayat: ar.surah.numberOfAyahs, tempat_turun: ar.surah.revelationType },
+          ayat: { nomor: ar.numberInSurah, arab: ar.text, terjemahan: id.text },
+        },
+      };
+    }
+    const d = await getJson(`https://api.alquran.cloud/v1/surah/${surah}/editions/${base}`);
+    const [ar, id] = Array.isArray(d.data) ? d.data : [];
+    if (!ar || !id) throw new ApiError(404, 'Surah tidak ditemukan.');
+    return {
+      source: 'Al Quran Cloud',
+      data: {
+        surah: { nomor: ar.number, nama: ar.englishName, nama_arab: ar.name, arti: ar.englishNameTranslation, jumlah_ayat: ar.numberOfAyahs, tempat_turun: ar.revelationType },
+        ayat: ar.ayahs.map((a, i) => ({ nomor: a.numberInSurah, arab: a.text, terjemahan: id.ayahs[i]?.text || '' })),
+      },
+    };
+  },
+
+  hijriah: async (q) => {
+    const w = todayWIB();
+    const tanggal = str(q, 'tanggal', { max: 10 }) || `${pad2(w.d)}-${pad2(w.m)}-${w.y}`;
+    if (!/^\d{2}-\d{2}-\d{4}$/.test(tanggal)) throw new ApiError(400, 'Format "tanggal" harus DD-MM-YYYY.');
+    const d = await getJson(`https://api.aladhan.com/v1/gToH/${tanggal}`);
+    const h = d?.data?.hijri;
+    if (!h) throw new ApiError(400, 'Tanggal tidak valid.');
+    return {
+      source: 'Aladhan',
+      data: {
+        masehi: tanggal,
+        hijriah: { tanggal: h.date, hari: Number(h.day), bulan: h.month?.en, bulan_arab: h.month?.ar, bulan_nomor: h.month?.number, tahun: Number(h.year) },
+        catatan: 'Hasil perhitungan; penetapan resmi Kemenag bisa berbeda 1 hari.',
+      },
+    };
+  },
+
+  // ---------- Keuangan ----------
+  kurs: async (q) => {
+    const from = code3(q, 'from', 'USD');
+    const to = code3(q, 'to', 'IDR');
+    const amount = num(q, 'amount', { def: 1, min: 0, max: 1e12 });
+    const d = await getJson(`https://open.er-api.com/v6/latest/${from}`);
+    if (d.result !== 'success') throw new ApiError(404, `Mata uang "${from}" tidak dikenali.`);
+    const rate = d.rates?.[to];
+    if (rate == null) throw new ApiError(404, `Mata uang "${to}" tidak dikenali.`);
+    return {
+      source: 'ExchangeRate-API (open.er-api.com)',
+      data: { dari: from, ke: to, jumlah: amount, kurs: rate, hasil: Number((amount * rate).toFixed(6)), diperbarui: d.time_last_update_utc },
+    };
+  },
+
+  crypto: async (q) => {
+    const coin = str(q, 'coin', { required: true, max: 40 }).toLowerCase();
+    if (!/^[a-z0-9-]+$/.test(coin)) throw new ApiError(400, 'Parameter "coin" tidak valid. Pakai id CoinGecko, mis. bitcoin.');
+    const currency = str(q, 'currency', { def: 'usd,idr', max: 40 }).toLowerCase();
+    if (!/^[a-z]{2,10}(,[a-z]{2,10}){0,4}$/.test(currency)) throw new ApiError(400, 'Parameter "currency" tidak valid, mis. usd,idr.');
+    const d = await getJson(`https://api.coingecko.com/api/v3/simple/price?${qs({ ids: coin, vs_currencies: currency, include_24hr_change: 'true', include_market_cap: 'true' })}`);
+    if (!d[coin]) throw new ApiError(404, 'Koin tidak ditemukan. Pakai id CoinGecko, mis. bitcoin, ethereum, solana.');
+    return { source: 'CoinGecko', data: { coin, harga: d[coin] } };
+  },
+
+  // ---------- Referensi ----------
+  negara: async (q) => {
+    const name = str(q, 'name', { required: true, max: 80 });
+    const list = await getJson(`https://restcountries.com/v3.1/name/${enc(name)}?fields=name,capital,region,population,area,languages,currencies,flags,timezones,cca2`);
+    if (!Array.isArray(list) || !list.length) throw new ApiError(404, 'Negara tidak ditemukan.');
+    const l = name.toLowerCase();
+    const c = list.find((x) => x.name?.common?.toLowerCase() === l || x.cca2?.toLowerCase() === l) || list[0];
+    return {
+      source: 'REST Countries',
+      data: {
+        nama: c.name?.common, nama_resmi: c.name?.official, kode: c.cca2, ibu_kota: c.capital || [], wilayah: c.region,
+        populasi: c.population, luas_km2: c.area, bahasa: Object.values(c.languages || {}),
+        mata_uang: Object.entries(c.currencies || {}).map(([kode, v]) => ({ kode, nama: v.name, simbol: v.symbol || '' })),
+        zona_waktu: c.timezones || [], bendera: c.flags?.png || '', bendera_svg: c.flags?.svg || '',
+      },
+    };
+  },
+
+  kamus: async (q) => {
+    const word = str(q, 'word', { required: true, max: 40 }).toLowerCase();
+    if (!/^[a-z'-]+$/.test(word)) throw new ApiError(400, 'Parameter "word" harus satu kata bahasa Inggris.');
+    const d = await getJson(`https://api.dictionaryapi.dev/api/v2/entries/en/${enc(word)}`);
+    const e = Array.isArray(d) ? d[0] : null;
+    if (!e) throw new ApiError(404, 'Kata tidak ditemukan.');
+    return {
+      source: 'Free Dictionary API',
+      data: {
+        kata: e.word, fonetik: e.phonetic || e.phonetics?.find((p) => p.text)?.text || '', audio: e.phonetics?.find((p) => p.audio)?.audio || '',
+        arti: (e.meanings || []).map((m) => ({
+          jenis: m.partOfSpeech,
+          definisi: (m.definitions || []).slice(0, 3).map((x) => ({ definisi: x.definition, contoh: x.example || '' })),
+          sinonim: (m.synonyms || []).slice(0, 6),
+        })),
+      },
+    };
+  },
+
+  translate: async (q) => {
+    const text = str(q, 'text', { required: true, max: 500 });
+    const from = lang(q, 'from', 'en');
+    const to = lang(q, 'to', 'id');
+    const d = await getJson(`https://api.mymemory.translated.net/get?${qs({ q: text, langpair: `${from}|${to}` })}`);
+    if (Number(d.responseStatus) !== 200) throw new ApiError(502, String(d.responseDetails || 'Terjemahan gagal.'));
+    return { source: 'MyMemory', data: { teks: text, dari: from, ke: to, hasil: d.responseData?.translatedText || '', akurasi: d.responseData?.match ?? null } };
+  },
+
+  buku: async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const limit = num(q, 'limit', { def: 10, min: 1, max: 20, int: true });
+    const d = await getJson(`https://openlibrary.org/search.json?${qs({ q: query, limit: String(limit), fields: 'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject' })}`);
+    const docs = Array.isArray(d.docs) ? d.docs : [];
+    return {
+      source: 'Open Library',
+      data: {
+        total: d.numFound ?? docs.length,
+        hasil: docs.map((b) => ({
+          judul: b.title, penulis: b.author_name || [], tahun_terbit_pertama: b.first_publish_year || null, halaman: b.number_of_pages_median || null,
+          subjek: (b.subject || []).slice(0, 5), sampul: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg` : '', url: `https://openlibrary.org${b.key}`,
+        })),
+      },
+    };
+  },
+
+  'tv-series': async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const list = await getJson(`https://api.tvmaze.com/search/shows?${qs({ q: query })}`);
+    return {
+      source: 'TVmaze',
+      data: (Array.isArray(list) ? list : []).slice(0, 8).map(({ show: s }) => ({
+        id: s.id, judul: s.name, jenis: s.type, bahasa: s.language, genre: s.genres || [], status: s.status, tayang_perdana: s.premiered, tamat: s.ended,
+        rating: s.rating?.average ?? null, jaringan: s.network?.name || s.webChannel?.name || '', poster: s.image?.medium || '', sinopsis: stripHtml(s.summary), url: s.url,
+      })),
+    };
+  },
+
+  'on-this-day': async (q) => {
+    const w = todayWIB();
+    const date = str(q, 'date', { max: 5 }) || `${pad2(w.m)}-${pad2(w.d)}`;
+    const m = /^(\d{2})-(\d{2})$/.exec(date);
+    if (!m || Number(m[1]) < 1 || Number(m[1]) > 12 || Number(m[2]) < 1 || Number(m[2]) > 31) throw new ApiError(400, 'Format "date" harus MM-DD, mis. 08-17.');
+    const limit = num(q, 'limit', { def: 10, min: 1, max: 30, int: true });
+    const d = await getJson(`https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/${m[1]}/${m[2]}`);
+    const events = (Array.isArray(d.events) ? d.events : []).sort((a, b) => b.year - a.year).slice(0, limit);
+    return {
+      source: 'Wikipedia (English)',
+      data: { tanggal: date, peristiwa: events.map((e) => ({ tahun: e.year, teks: e.text, link: e.pages?.[0]?.content_urls?.desktop?.page || '' })) },
+    };
+  },
+
+  'hari-libur': async (q) => {
+    const year = num(q, 'year', { def: todayWIB().y, min: 1990, max: 2100, int: true });
+    const country = str(q, 'country', { def: 'ID', max: 2 }).toUpperCase();
+    if (!/^[A-Z]{2}$/.test(country)) throw new ApiError(400, 'Parameter "country" harus kode negara 2 huruf, mis. ID.');
+    const d = await getJson(`https://date.nager.at/api/v3/PublicHolidays/${year}/${country}`);
+    return {
+      source: 'Nager.Date',
+      data: (Array.isArray(d) ? d : []).map((h) => ({ tanggal: h.date, nama_lokal: h.localName, nama: h.name, nasional: !!h.global })),
+    };
+  },
+
+  // ---------- Alam & Lokasi ----------
+  geocode: async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const limit = num(q, 'limit', { def: 5, min: 1, max: 10, int: true });
+    return { source: 'Open-Meteo Geocoding', data: await geocodeMany(query, limit) };
+  },
+
+  'kualitas-udara': async (q) => {
+    const kota = str(q, 'kota', { required: true, max: 80 });
+    const loc = await geocode(kota);
+    const d = await getJson(`https://air-quality-api.open-meteo.com/v1/air-quality?${qs({ latitude: loc.latitude, longitude: loc.longitude, current: 'us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone', timezone: 'auto' })}`);
+    const c = d.current;
+    if (!c) throw new ApiError(502, 'Data kualitas udara tidak tersedia untuk lokasi ini.');
+    return {
+      source: 'Open-Meteo Air Quality',
+      data: {
+        lokasi: `${loc.nama}, ${loc.provinsi ? `${loc.provinsi}, ` : ''}${loc.negara}`, waktu: c.time,
+        aqi_us: c.us_aqi, kategori: kategoriAqi(c.us_aqi),
+        polutan: { pm2_5: c.pm2_5, pm10: c.pm10, karbon_monoksida: c.carbon_monoxide, nitrogen_dioksida: c.nitrogen_dioxide, sulfur_dioksida: c.sulphur_dioxide, ozon: c.ozone },
+        satuan: d.current_units?.pm2_5 || 'μg/m³',
+      },
+    };
+  },
+
+  matahari: async (q) => {
+    const kota = str(q, 'kota', { required: true, max: 80 });
+    const loc = await geocode(kota);
+    const d = await getJson(`https://api.open-meteo.com/v1/forecast?${qs({ latitude: loc.latitude, longitude: loc.longitude, daily: 'sunrise,sunset,daylight_duration', timezone: 'auto', forecast_days: '1' })}`);
+    const x = d.daily;
+    if (!x?.sunrise?.length) throw new ApiError(502, 'Data tidak tersedia.');
+    const dur = Math.round(x.daylight_duration[0]);
+    return {
+      source: 'Open-Meteo',
+      data: {
+        lokasi: `${loc.nama}, ${loc.negara}`, zona_waktu: d.timezone, tanggal: x.time[0], terbit: x.sunrise[0], terbenam: x.sunset[0],
+        lama_siang: `${Math.floor(dur / 3600)} jam ${Math.floor((dur % 3600) / 60)} menit`,
+      },
+    };
+  },
+
+  'prakiraan-cuaca': async (q) => {
+    const kota = str(q, 'kota', { required: true, max: 80 });
+    const hari = num(q, 'hari', { def: 7, min: 1, max: 14, int: true });
+    const loc = await geocode(kota);
+    const d = await getJson(`https://api.open-meteo.com/v1/forecast?${qs({
+      latitude: loc.latitude, longitude: loc.longitude, timezone: 'auto', forecast_days: String(hari),
+      current: 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m',
+      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum',
+    })}`);
+    const c = d.current; const x = d.daily;
+    if (!c || !x) throw new ApiError(502, 'Data prakiraan tidak tersedia.');
+    return {
+      source: 'Open-Meteo',
+      data: {
+        lokasi: `${loc.nama}, ${loc.provinsi ? `${loc.provinsi}, ` : ''}${loc.negara}`, zona_waktu: d.timezone,
+        saat_ini: { suhu_c: c.temperature_2m, terasa_c: c.apparent_temperature, kelembapan_persen: c.relative_humidity_2m, angin_kmh: c.wind_speed_10m, cuaca: cuaca(c.weather_code) },
+        harian: x.time.map((t, i) => ({
+          tanggal: t, cuaca: cuaca(x.weather_code[i]), suhu_min_c: x.temperature_2m_min[i], suhu_maks_c: x.temperature_2m_max[i],
+          peluang_hujan_persen: x.precipitation_probability_max[i], curah_hujan_mm: x.precipitation_sum[i],
+        })),
+      },
+    };
+  },
+
+  iss: async () => {
+    const d = await getJson('https://api.wheretheiss.at/v1/satellites/25544');
+    return {
+      source: 'wheretheiss.at',
+      data: { latitude: d.latitude, longitude: d.longitude, ketinggian_km: d.altitude, kecepatan_kmh: d.velocity, visibilitas: d.visibility, waktu_unix: d.timestamp },
+    };
+  },
+
+  'gempa-list': async (q) => {
+    const type = oneOf(q, 'type', ['m5', 'dirasakan'], 'm5');
+    const file = type === 'm5' ? 'gempaterkini' : 'gempadirasakan';
+    const d = await getJson(`https://data.bmkg.go.id/DataMKG/TEWS/${file}.json`);
+    const list = d?.Infogempa?.gempa;
+    if (!Array.isArray(list)) throw new ApiError(502, 'Data BMKG tidak tersedia.');
+    return {
+      source: 'BMKG',
+      data: list.map((g) => ({
+        tanggal: g.Tanggal, jam: g.Jam, magnitude: g.Magnitude, kedalaman: g.Kedalaman, lokasi: g.Wilayah, koordinat: g.Coordinates,
+        potensi: g.Potensi || '', dirasakan: g.Dirasakan || '', shakemap: bmkgShake(g.Shakemap),
+      })),
+    };
+  },
+
+  'nasa-apod': async (q) => {
+    const date = str(q, 'date', { max: 10 });
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ApiError(400, 'Format "date" harus YYYY-MM-DD.');
+    const d = await getJson(`https://api.nasa.gov/planetary/apod?${qs({ api_key: process.env.NASA_API_KEY || 'DEMO_KEY', ...(date ? { date } : {}) })}`, { timeout: 9000 });
+    if (!d?.title) throw new ApiError(502, 'Data NASA tidak tersedia.');
+    return {
+      source: 'NASA APOD',
+      data: { tanggal: d.date, judul: d.title, penjelasan: d.explanation, jenis: d.media_type, url: d.url, url_hd: d.hdurl || '', hak_cipta: d.copyright || '' },
+    };
+  },
+
+  // ---------- Hiburan ----------
+  trivia: async (q) => {
+    const amount = num(q, 'amount', { def: 5, min: 1, max: 10, int: true });
+    const params = { amount: String(amount), encode: 'url3986' };
+    const difficulty = String(q.difficulty || '').toLowerCase();
+    if (difficulty) { oneOf(q, 'difficulty', ['easy', 'medium', 'hard']); params.difficulty = difficulty; }
+    const category = num(q, 'category', { min: 9, max: 32, int: true });
+    if (category) params.category = String(category);
+    const d = await getJson(`https://opentdb.com/api.php?${qs(params)}`);
+    if (d.response_code === 5) throw new ApiError(429, 'Terlalu cepat. Tunggu beberapa detik lalu coba lagi.');
+    if (d.response_code !== 0 || !Array.isArray(d.results)) throw new ApiError(404, 'Soal tidak ditemukan untuk filter tersebut.');
+    return {
+      source: 'Open Trivia DB',
+      data: d.results.map((r) => {
+        const benar = dec(r.correct_answer);
+        return { kategori: dec(r.category), tingkat: r.difficulty, pertanyaan: dec(r.question), opsi: shuffle([benar, ...r.incorrect_answers.map(dec)]), jawaban_benar: benar };
+      }),
+    };
+  },
+
+  quote: async () => {
+    const d = await getJson('https://zenquotes.io/api/random');
+    const x = Array.isArray(d) ? d[0] : null;
+    if (!x?.q) throw new ApiError(502, 'Kutipan tidak tersedia.');
+    return { source: 'ZenQuotes (zenquotes.io)', data: { kutipan: x.q, penulis: x.a } };
+  },
+
+  fakta: async () => {
+    const d = await getJson('https://uselessfacts.jsph.pl/api/v2/facts/random?language=en');
+    if (!d?.text) throw new ApiError(502, 'Fakta tidak tersedia.');
+    return { source: 'Useless Facts', data: { fakta: d.text, sumber: d.source_url || '' } };
+  },
+
+  saran: async () => {
+    const d = await getJson('https://api.adviceslip.com/advice');
+    if (!d?.slip?.advice) throw new ApiError(502, 'Saran tidak tersedia.');
+    return { source: 'Advice Slip', data: { id: d.slip.id, saran: d.slip.advice } };
+  },
+
+  'tebak-nama': async (q) => {
+    const name = str(q, 'name', { required: true, max: 40 }).split(/\s+/)[0];
+    const [age, gender, nat] = await Promise.all([
+      getJson(`https://api.agify.io/?${qs({ name })}`),
+      getJson(`https://api.genderize.io/?${qs({ name })}`),
+      getJson(`https://api.nationalize.io/?${qs({ name })}`),
+    ]);
+    return {
+      source: 'agify.io, genderize.io, nationalize.io',
+      data: {
+        nama: name, perkiraan_umur: age.age ?? null, perkiraan_gender: gender.gender ?? null, peluang_gender: gender.probability ?? null,
+        perkiraan_negara: (nat.country || []).slice(0, 3).map((c) => ({ kode: c.country_id, peluang: Number(c.probability.toFixed(3)) })),
+        catatan: 'Hanya tebakan statistik berdasarkan nama, bukan fakta.',
+      },
+    };
+  },
+
+  'random-animal': async (q) => {
+    const type = oneOf(q, 'type', ['dog', 'cat', 'fox', 'duck'], 'dog');
+    let url = '';
+    if (type === 'dog') url = (await getJson('https://dog.ceo/api/breeds/image/random')).message;
+    if (type === 'cat') url = (await getJson('https://api.thecatapi.com/v1/images/search'))?.[0]?.url;
+    if (type === 'fox') url = (await getJson('https://randomfox.ca/floof/')).image;
+    if (type === 'duck') url = (await getJson('https://random-d.uk/api/v2/random')).url;
+    if (!url) throw new ApiError(502, 'Gambar tidak tersedia.');
+    return { source: { dog: 'dog.ceo', cat: 'TheCatAPI', fox: 'randomfox.ca', duck: 'random-d.uk' }[type], data: { tipe: type, url } };
+  },
+
+  pokemon: async (q) => {
+    const name = str(q, 'name', { required: true, max: 40 }).toLowerCase();
+    if (!/^[a-z0-9-]+$/.test(name)) throw new ApiError(400, 'Parameter "name" tidak valid. Contoh: pikachu atau 25.');
+    const d = await getJson(`https://pokeapi.co/api/v2/pokemon/${enc(name)}`);
+    return {
+      source: 'PokeAPI',
+      data: {
+        id: d.id, nama: d.name, tinggi_m: d.height / 10, berat_kg: d.weight / 10, pengalaman_dasar: d.base_experience,
+        tipe: d.types.map((t) => t.type.name),
+        kemampuan: d.abilities.map((a) => ({ nama: a.ability.name, tersembunyi: a.is_hidden })),
+        statistik: Object.fromEntries(d.stats.map((s) => [s.stat.name, s.base_stat])),
+        gambar: d.sprites?.other?.['official-artwork']?.front_default || d.sprites?.front_default || '',
+      },
+    };
+  },
+
+  'anime-info': async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const limit = num(q, 'limit', { def: 5, min: 1, max: 10, int: true });
+    const d = await getJson(`https://api.jikan.moe/v4/anime?${qs({ q: query, limit: String(limit), sfw: 'true' })}`);
+    return {
+      source: 'Jikan (MyAnimeList)',
+      data: (Array.isArray(d.data) ? d.data : []).map((a) => ({
+        id: a.mal_id, judul: a.title, judul_inggris: a.title_english || '', jenis: a.type, episode: a.episodes, status: a.status, skor: a.score, tahun: a.year,
+        genre: (a.genres || []).map((g) => g.name), sinopsis: a.synopsis || '', gambar: a.images?.jpg?.image_url || '', url: a.url,
+      })),
+    };
+  },
+
+  // ---------- Utilitas & Developer ----------
+  shorturl: async (q) => {
+    const url = str(q, 'url', { required: true, max: 2000 });
+    let u;
+    try { u = new URL(url); } catch { throw new ApiError(400, 'Parameter "url" bukan URL yang valid.'); }
+    if (!/^https?:$/.test(u.protocol)) throw new ApiError(400, 'URL harus diawali http:// atau https://.');
+    const d = await getJson(`https://is.gd/create.php?${qs({ format: 'json', url: u.href })}`, { allowError: true });
+    if (d.errorcode) throw new ApiError(400, String(d.errormessage || 'Gagal memperpendek URL.'));
+    return { source: 'is.gd', data: { asli: u.href, pendek: d.shorturl } };
+  },
+
+  'dns-lookup': async (q) => {
+    const domain = str(q, 'domain', { required: true, max: 253 }).replace(/^https?:\/\//i, '').split(/[/?#]/)[0].toLowerCase();
+    if (!/^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/.test(domain)) throw new ApiError(400, 'Parameter "domain" tidak valid, mis. google.com.');
+    const type = oneOf(q, 'type', ['a', 'aaaa', 'mx', 'txt', 'ns', 'cname', 'soa'], 'a').toUpperCase();
+    const d = await getJson(`https://dns.google/resolve?${qs({ name: domain, type })}`);
+    if (d.Status === 3) throw new ApiError(404, 'Domain tidak ditemukan (NXDOMAIN).');
+    return {
+      source: 'Google Public DNS',
+      data: { domain, tipe: type, status: d.Status, jawaban: (d.Answer || []).map((a) => ({ nama: a.name, ttl: a.TTL, data: a.data })) },
+    };
+  },
+
+  pypi: async (q) => {
+    const name = str(q, 'name', { required: true, max: 100 });
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new ApiError(400, 'Nama paket tidak valid.');
+    const d = await getJson(`https://pypi.org/pypi/${enc(name)}/json`);
+    const i = d.info || {};
+    return {
+      source: 'PyPI',
+      data: {
+        nama: i.name, versi: i.version, ringkasan: i.summary || '', penulis: i.author || '', lisensi: i.license || '', python: i.requires_python || '',
+        halaman: i.package_url, beranda: i.home_page || i.project_urls?.Homepage || '', jumlah_rilis: Object.keys(d.releases || {}).length,
+        diunggah: d.urls?.[0]?.upload_time || '',
+      },
+    };
+  },
+};
