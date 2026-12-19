@@ -60,12 +60,12 @@ export default [
   }),
   ext({
     slug: 'anime-info', name: 'Info Anime', category: 'Anime', icon: 'Film',
-    description: 'Cari anime: skor, jumlah episode, status, genre, sinopsis, dan poster dari MyAnimeList. Hasil disaring aman (SFW).',
+    description: 'Cari anime: skor (skala 10), jumlah episode, status, sinopsis, dan poster dari Kitsu. Hasil 18+ otomatis disaring.',
     params: [
       ['q', 'string', true, 'Judul anime.', 'one piece'],
       ['limit', 'number', false, 'Jumlah hasil (1\u201310). Default 5.', 3],
     ],
-    example: { source: 'Jikan (MyAnimeList)', data: [{ id: 21, judul: 'One Piece', judul_inggris: 'One Piece', jenis: 'TV', episode: null, status: 'Currently Airing', skor: 8.7, tahun: 1999, genre: ['Action', 'Adventure'], sinopsis: '...', gambar: '', url: 'https://myanimelist.net/anime/21' }] },
+    example: { source: 'Kitsu', data: [{ id: '12', judul: 'One Piece', judul_inggris: 'One Piece', jenis: 'TV', episode: null, status: 'current', skor: 8.6, tayang_perdana: '1999-10-20', tamat: '', sinopsis: '...', gambar: '', url: 'https://kitsu.io/anime/one-piece' }] },
     fields: [['data', 'array', 'Daftar anime yang cocok.']],
   }),
 ];
