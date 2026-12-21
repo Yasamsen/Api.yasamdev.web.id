@@ -1,8 +1,10 @@
 {
   "functions": {
-    "api/index.js": { "maxDuration": 60 }
+    "api/index.js": { "maxDuration": 60 },
+    "api/ext.js": { "maxDuration": 20 }
   },
   "rewrites": [
+    { "source": "/api/:route(jadwal-sholat|quran|hijriah|kurs|crypto|negara|kamus|buku|tv-series|on-this-day|hari-libur|geocode|kualitas-udara|matahari|prakiraan-cuaca|iss|gempa-list|trivia|quote|fakta|saran|tebak-nama|random-animal|pokemon|anime-info|shorturl|dns-lookup|pypi|uuid|password|hash|base64|warna|konversi-satuan|bmi|umur|zodiak|terbilang|lorem|jam-dunia)", "destination": "/api/ext?route=:route" },
     { "source": "/raw/:id", "destination": "/api/index" },
     { "source": "/api/:path*", "destination": "/api/index" },
     { "source": "/admin", "destination": "/admin.html" },

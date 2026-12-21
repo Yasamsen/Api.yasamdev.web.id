@@ -1,10 +1,12 @@
 // Auto-discovery registry. Every JS file under ./endpoints/** is detected by Vite at build time.
+// Satu file boleh mengekspor satu endpoint (objek) atau beberapa sekaligus (array).
 import { CATEGORIES, resolveCategory } from '../categories.js';
 
 const modules = import.meta.glob('./endpoints/**/*.js', { eager: true, import: 'default' });
 
 export const apiDefinitions = Object.values(modules)
   .filter(Boolean)
+  .flatMap((m) => (Array.isArray(m) ? m : [m]))
   .map((api) => normalizeApi(api))
   .sort((a, b) => categoryIndex(a) - categoryIndex(b) || a.name.localeCompare(b.name));
 
