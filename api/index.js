@@ -23,6 +23,7 @@ import zlib from "node:zlib";
 import { vectorizeImage } from "./_vectorize.js";
 import { svgToAlightXml } from "./_svg-to-am.js";
 import { EXT_ROUTES, handleExt } from "./_ext/handler.js";
+import { installTranslate } from "./_translate.js";
 // Semua endpoint digabung ke 1 file supaya hanya dihitung 1 Serverless
 // Function oleh Vercel (Hobby plan cuma boleh maksimal 12 function).
 // Body parser dimatikan secara global karena nano-banana butuh raw stream
@@ -14662,7 +14663,7 @@ async function handleMusicAlbum(req, res) {
 const ADMIN_TTL_MS = 12 * 60 * 60 * 1000;
 const ADMIN_CACHE_MS = 10_000;
 const ADMIN_OPEN = new Set(["stats", "endpoint-status"]); // tidak pernah dikunci
-let adminMem = { endpoints: {}, keys: [] };
+let adminMem = { endpoints: {}, keys: [], settings: {} };
 let adminCache = { at: 0, data: null };
 const adminLoginHits = new Map();
 
@@ -14691,7 +14692,7 @@ async function adminLoad(force = false) {
     const m = await getStatsMongo();
     if (m) {
       const doc = await m.db.collection("admin_config").findOne({ _id: "main" });
-      data = { endpoints: doc?.endpoints || {}, keys: doc?.keys || [] };
+      data = { endpoints: doc?.endpoints || {}, keys: doc?.keys || [], settings: doc?.settings || {} };
     }
   } catch (e) { console.error("admin load:", e?.message); }
   adminCache = { at: Date.now(), data };
@@ -14701,7 +14702,7 @@ async function adminSave(data) {
   adminMem = data;
   adminCache = { at: Date.now(), data };
   const m = await getStatsMongo();
-  if (m) await m.db.collection("admin_config").updateOne({ _id: "main" }, { $set: { endpoints: data.endpoints, keys: data.keys } }, { upsert: true });
+  if (m) await m.db.collection("admin_config").updateOne({ _id: "main" }, { $set: { endpoints: data.endpoints, keys: data.keys, settings: data.settings || {} } }, { upsert: true });
 }
 
 const RL_UNITS = { second: 1000, minute: 60_000, hour: 3_600_000, day: 86_400_000 };
@@ -14768,6 +14769,39 @@ async function adminGate(req, res, routeKey) {
   return false;
 }
 
+// ---- Terjemahan respons ke Bahasa Indonesia (saklar global + per endpoint di halaman admin) ----
+// Cache terjemahan lintas instance di MongoDB (koleksi translate_cache, otomatis kedaluwarsa 30 hari).
+let translateIndexed = false;
+const translateStore = {
+  async get(ids) {
+    const m = await getStatsMongo();
+    if (!m) return new Map();
+    const docs = await m.db.collection("translate_cache").find({ _id: { $in: ids } }).toArray();
+    return new Map(docs.map((d) => [d._id, d.t]));
+  },
+  async set(entries) {
+    const m = await getStatsMongo();
+    if (!m || !entries.length) return;
+    const col = m.db.collection("translate_cache");
+    if (!translateIndexed) { translateIndexed = true; col.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }).catch(() => { translateIndexed = false; }); }
+    const expiresAt = new Date(Date.now() + 30 * 86_400_000);
+    await col.bulkWrite(entries.map(([id, t]) => ({ updateOne: { filter: { _id: id }, update: { $set: { t, expiresAt } }, upsert: true } })), { ordered: false });
+  }
+};
+
+// Dipanggil setelah gerbang kuota/admin. Pengguna bisa memaksa lewat ?bahasa=id atau menolak lewat ?bahasa=en.
+async function translateHook(req, res, routeKey) {
+  try {
+    if (ADMIN_OPEN.has(routeKey)) return;
+    const mode = String(new URL(req.url, "http://x").searchParams.get("bahasa") || "").toLowerCase();
+    if (mode === "en") return;
+    const cfg = await adminLoad();
+    const rule = cfg.endpoints?.[routeKey]?.translate; // "on" | "off" | undefined (ikuti global)
+    const on = mode === "id" || rule === "on" || (rule !== "off" && !!cfg.settings?.translate);
+    if (on) installTranslate(res, { store: translateStore });
+  } catch (e) { console.error("translateHook:", e?.message || e); }
+}
+
 async function adminBody(req) {
   if (req.body && typeof req.body === "object") return req.body;
   // bodyParser dimatikan global: baca stream sendiri bila belum ada yang mem-parse
@@ -14799,7 +14833,7 @@ async function handleAdmin(req, res, routeKey) {
   if (!adminTokenOk(adminBearer(req))) return res.status(401).json({ status: false, message: "Sesi habis. Login ulang." });
   const cfg = JSON.parse(JSON.stringify(await adminLoad(true)));
   const persistent = !!String(process.env.URLDATABASE || "").trim();
-  const view = () => ({ status: true, persistent, endpoints: cfg.endpoints, keys: cfg.keys.map(({ hash, ...k }) => k) });
+  const view = () => ({ status: true, persistent, endpoints: cfg.endpoints, keys: cfg.keys.map(({ hash, ...k }) => k), settings: cfg.settings || {} });
 
   if (sub === "state" && req.method === "GET") return res.status(200).json(view());
   if (req.method !== "POST") return res.status(405).json({ status: false, message: "Method tidak diizinkan." });
@@ -14816,8 +14850,11 @@ async function handleAdmin(req, res, routeKey) {
       if (!Number.isFinite(max) || max < 1 || max > 1_000_000 || !RL_UNITS[per]) return res.status(400).json({ status: false, message: "Limit tidak valid. Isi angka 1–1.000.000 dan pilih satuan waktu." });
     }
     const limit = max >= 1 && RL_UNITS[per] ? { max, per } : null;
-    if (status === "ok" && !b.locked && !limit) delete cfg.endpoints[slug];
-    else cfg.endpoints[slug] = { status, message, locked: !!b.locked, ...(limit ? { limit } : {}), updatedAt: Date.now() };
+    const translate = b.translate === "on" || b.translate === "off" ? b.translate : ""; // "" = ikuti pengaturan global
+    if (status === "ok" && !b.locked && !limit && !translate) delete cfg.endpoints[slug];
+    else cfg.endpoints[slug] = { status, message, locked: !!b.locked, ...(limit ? { limit } : {}), ...(translate ? { translate } : {}), updatedAt: Date.now() };
+  } else if (sub === "settings") {
+    cfg.settings = { ...(cfg.settings || {}), translate: !!b.translate };
   } else if (sub === "key/create") {
     const name = String(b.name || "").trim().slice(0, 60);
     if (!name) return res.status(400).json({ status: false, message: "Nama key wajib diisi." });
@@ -14841,7 +14878,7 @@ async function handleAdmin(req, res, routeKey) {
 async function handleEndpointStatus(req, res) {
   const cfg = await adminLoad();
   const out = {};
-  for (const [slug, r] of Object.entries(cfg.endpoints)) out[slug] = { status: r.status, message: r.status === "error" ? r.message : "", locked: !!r.locked, limit: r.limit || null };
+  for (const [slug, r] of Object.entries(cfg.endpoints)) if (r.status === "error" || r.locked || r.limit) out[slug] = { status: r.status, message: r.status === "error" ? r.message : "", locked: !!r.locked, limit: r.limit || null };
   res.setHeader("Cache-Control", "public, s-maxage=10, stale-while-revalidate=30");
   return res.status(200).json({ status: true, endpoints: out });
 }
@@ -15799,6 +15836,8 @@ export default async function handler(req, res) {
     const startedAt = Date.now();
     res.on("finish", () => statsRecord(routeKey, res.statusCode, Date.now() - startedAt));
   }
+
+  await translateHook(req, res, routeKey); // terjemahan respons ke Indonesia bila diaktifkan di admin
 
   // endpoint tambahan (api/_ext): sudah melewati userGate + adminGate di atas, jadi kuota & kunci admin berlaku
   if (EXT_ROUTES.has(routeKey)) return handleExt(req, res, routeKey);
