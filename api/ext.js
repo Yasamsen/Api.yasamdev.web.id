@@ -4,7 +4,6 @@
 import { ApiError } from './_ext/core.js';
 import { remote } from './_ext/remote.js';
 import { local } from './_ext/local.js';
-import { extra } from './_ext/extra.js';
 
 const HANDLERS = { ...remote, ...local };
 
@@ -12,7 +11,7 @@ const HANDLERS = { ...remote, ...local };
 const TTL = {
   negara: 86400, kurs: 600, crypto: 60, 'jadwal-sholat': 3600, quran: 86400, hijriah: 3600, 'hari-libur': 86400,
   geocode: 86400, 'kualitas-udara': 600, matahari: 3600, 'prakiraan-cuaca': 600, 'gempa-list': 60, 'on-this-day': 3600,
-  buku: 3600, 'tv-series': 3600, 'anime-info': 3600, kamus: 86400, translate: 3600, pypi: 300, pokemon: 86400,
+  buku: 3600, 'tv-series': 3600, 'anime-info': 3600, kamus: 86400, pypi: 300, pokemon: 86400,
   'dns-lookup': 60, iss: 5,
 };
 
@@ -55,9 +54,9 @@ export default async function handler(req, res) {
   }
 
   try {
-    const out = (await extra[route]?.(q)) ?? await HANDLERS[route](q);
+    const out = await HANDLERS[route](q);
     const ttl = TTL[route];
-    res.setHeader('Cache-Control', ttl && !q.debug ? `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}` : 'no-store');
+    res.setHeader('Cache-Control', ttl ? `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}` : 'no-store');
     return res.status(200).json({ status: true, ...out });
   } catch (e) {
     const isApi = e instanceof ApiError;
