@@ -1,4 +1,4 @@
-// Helper bersama untuk endpoint tambahan (api/ext.js). Folder berawalan "_" tidak dijadikan fungsi oleh Vercel.
+// Helper bersama untuk endpoint tambahan (api/_ext/handler.js). Folder berawalan "_" tidak dijadikan fungsi oleh Vercel.
 
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.name = 'ApiError'; this.status = status; }

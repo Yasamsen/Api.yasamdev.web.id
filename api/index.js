@@ -22,6 +22,7 @@ import tls from "node:tls";
 import zlib from "node:zlib";
 import { vectorizeImage } from "./_vectorize.js";
 import { svgToAlightXml } from "./_svg-to-am.js";
+import { EXT_ROUTES, handleExt } from "./_ext/handler.js";
 // Semua endpoint digabung ke 1 file supaya hanya dihitung 1 Serverless
 // Function oleh Vercel (Hobby plan cuma boleh maksimal 12 function).
 // Body parser dimatikan secara global karena nano-banana butuh raw stream
@@ -15798,6 +15799,9 @@ export default async function handler(req, res) {
     const startedAt = Date.now();
     res.on("finish", () => statsRecord(routeKey, res.statusCode, Date.now() - startedAt));
   }
+
+  // endpoint tambahan (api/_ext): sudah melewati userGate + adminGate di atas, jadi kuota & kunci admin berlaku
+  if (EXT_ROUTES.has(routeKey)) return handleExt(req, res, routeKey);
 
   switch (routeKey) {
     case "to-anime":
