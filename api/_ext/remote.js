@@ -33,13 +33,19 @@ const code3 = (q, name, def) => {
   if (!/^[A-Z]{3}$/.test(v)) throw new ApiError(400, `Parameter "${name}" harus kode mata uang 3 huruf, mis. USD, IDR.`);
   return v;
 };
-const lang = (q, name, def) => {
-  const v = String(q[name] ?? def).trim();
-  if (v.toLowerCase() === 'auto') return 'Autodetect';
-  if (!/^[a-zA-Z]{2,3}(-[a-zA-Z]{2})?$/.test(v)) throw new ApiError(400, `Parameter "${name}" harus kode bahasa, mis. en, id, ja.`);
-  return v;
-};
 const bmkgShake = (f) => (f ? `https://data.bmkg.go.id/DataMKG/TEWS/${f}` : '');
+
+// Data negara dari dataset terbuka mledoze/countries (REST Countries v3.1 sudah ditutup & kini wajib API key).
+let countriesCache = null;
+let countriesAt = 0;
+async function loadCountries() {
+  if (countriesCache && Date.now() - countriesAt < 6 * 3600 * 1000) return countriesCache;
+  const list = await getJson('https://raw.githubusercontent.com/mledoze/countries/master/dist/countries.json', { timeout: 10000 });
+  if (!Array.isArray(list) || !list.length) throw new ApiError(502, 'Data negara tidak tersedia.');
+  countriesCache = list;
+  countriesAt = Date.now();
+  return list;
+}
 
 export const remote = {
   // ---------- Islami ----------
@@ -133,24 +139,28 @@ export const remote = {
   // ---------- Referensi ----------
   negara: async (q) => {
     const name = str(q, 'name', { required: true, max: 80 });
-    const base = `https://restcountries.com/v3.1/name/${enc(name)}`;
-    let list;
-    try {
-      list = await getJson(`${base}?fields=name,capital,region,population,area,languages,currencies,flags,timezones,cca2`);
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      list = await getJson(base); // cadangan tanpa filter field
-    }
-    if (!Array.isArray(list) || !list.length) throw new ApiError(404, 'Negara tidak ditemukan.');
+    const list = await loadCountries();
     const l = name.toLowerCase();
-    const c = list.find((x) => x.name?.common?.toLowerCase() === l || x.cca2?.toLowerCase() === l) || list[0];
+    const exact = (c) => [c.name?.common, c.name?.official, c.cca2, c.cca3, ...(c.altSpellings || [])].some((x) => String(x || '').toLowerCase() === l);
+    const partial = (c) => l.length >= 3 && [c.name?.common, c.name?.official].some((x) => String(x || '').toLowerCase().includes(l));
+    const c = list.find(exact) || list.find(partial);
+    if (!c) throw new ApiError(404, 'Negara tidak ditemukan. Gunakan nama bahasa Inggris atau kode negara, mis. Indonesia atau ID.');
+    let populasi = null;
+    try {
+      const wb = await getJson(`https://api.worldbank.org/v2/country/${c.cca2}/indicator/SP.POP.TOTL?${qs({ format: 'json', mrv: '1' })}`);
+      populasi = wb?.[1]?.[0]?.value ?? null;
+    } catch { /* populasi opsional */ }
+    const suffixes = c.idd?.suffixes || [];
     return {
-      source: 'REST Countries',
+      source: 'mledoze/countries, World Bank (populasi), flagcdn.com (bendera)',
       data: {
-        nama: c.name?.common, nama_resmi: c.name?.official, kode: c.cca2, ibu_kota: c.capital || [], wilayah: c.region,
-        populasi: c.population, luas_km2: c.area, bahasa: Object.values(c.languages || {}),
+        nama: c.name?.common, nama_resmi: c.name?.official, kode: c.cca2, kode3: c.cca3, ibu_kota: c.capital || [],
+        wilayah: c.region, subwilayah: c.subregion || '', populasi, luas_km2: c.area ?? null,
+        bahasa: Object.values(c.languages || {}),
         mata_uang: Object.entries(c.currencies || {}).map(([kode, v]) => ({ kode, nama: v.name, simbol: v.symbol || '' })),
-        zona_waktu: c.timezones || [], bendera: c.flags?.png || '', bendera_svg: c.flags?.svg || '',
+        kode_telepon: c.idd?.root ? `${c.idd.root}${suffixes.length === 1 ? suffixes[0] : ''}` : '',
+        domain: c.tld || [], perbatasan: c.borders || [], koordinat: { lat: c.latlng?.[0] ?? null, lng: c.latlng?.[1] ?? null },
+        bendera_emoji: c.flag || '', bendera: `https://flagcdn.com/w320/${String(c.cca2).toLowerCase()}.png`,
       },
     };
   },
@@ -172,17 +182,6 @@ export const remote = {
         })),
       },
     };
-  },
-
-  translate: async (q) => {
-    const text = str(q, 'text', { required: true, max: 500 });
-    const from = lang(q, 'from', 'en');
-    const to = lang(q, 'to', 'id');
-    // Kuota anonim MyMemory sering habis di IP server bersama; isi env MYMEMORY_EMAIL (email apa pun) untuk kuota lebih besar.
-    const params = { q: text, langpair: `${from}|${to}`, ...(process.env.MYMEMORY_EMAIL ? { de: process.env.MYMEMORY_EMAIL } : {}) };
-    const d = await getJson(`https://api.mymemory.translated.net/get?${qs(params)}`);
-    if (Number(d.responseStatus) !== 200) throw new ApiError(502, String(d.responseDetails || 'Terjemahan gagal.'));
-    return { source: 'MyMemory', data: { teks: text, dari: from, ke: to, hasil: d.responseData?.translatedText || '', akurasi: d.responseData?.match ?? null } };
   },
 
   buku: async (q) => {
