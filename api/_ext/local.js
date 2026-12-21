@@ -1,5 +1,6 @@
 // Endpoint yang dihitung langsung di server (tanpa layanan eksternal, jadi cepat & stabil).
 import crypto from 'node:crypto';
+import { ASMAUL_HUSNA } from './asmaulhusna.js';
 import { ApiError, str, num, oneOf, todayWIB } from './core.js';
 
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -240,6 +241,19 @@ export const local = {
     };
     const paragraphs = Array.from({ length: paragraf }, () => Array.from({ length: 3 + crypto.randomInt(4) }, sentence).join(' '));
     return { source: 'lokal', data: { paragraf, paragraf_teks: paragraphs, teks: paragraphs.join('\n\n') } };
+  },
+
+  'asmaul-husna': (q) => {
+    const bentuk = (a, i) => ({ nomor: i + 1, arab: a[0], latin: a[1], arti: a[2] });
+    const nomor = num(q, 'nomor', { min: 1, max: 99, int: true });
+    if (nomor) return { source: 'Data lokal', data: { asma: bentuk(ASMAUL_HUSNA[nomor - 1], nomor - 1) } };
+    const cari = str(q, 'cari', { max: 40 }).toLowerCase();
+    let list = ASMAUL_HUSNA.map(bentuk);
+    if (cari) {
+      list = list.filter((a) => a.latin.toLowerCase().includes(cari) || a.arti.toLowerCase().includes(cari));
+      if (!list.length) throw new ApiError(404, 'Tidak ada nama yang cocok.');
+    }
+    return { source: 'Data lokal', data: { jumlah: list.length, asma: list } };
   },
 
   'jam-dunia': (q) => {
