@@ -1,5 +1,5 @@
-// Helper dokumentasi untuk endpoint tambahan yang ditangani api/ext.js.
-// Semua endpoint ini publik (tanpa login & tanpa kuota harian), dibatasi 60 request/menit per IP.
+// Helper dokumentasi untuk endpoint tambahan yang ditangani api/_ext/handler.js.
+// Sama seperti endpoint lain: perlu login / API key dan memakai kuota harian (1 kuota per request).
 const SITE = 'https://api.yasamdev.web.id';
 
 /**
@@ -17,7 +17,6 @@ export function ext({ slug, name, description, category, icon, params = [], exam
     method: 'GET',
     endpoint: `/api/${slug}`,
     icon,
-    public: true,
     parameters,
     responseExample: { status: true, ...example },
     responseFields: fields.map(([n, type, desc]) => ({ name: n, type, description: desc })),
