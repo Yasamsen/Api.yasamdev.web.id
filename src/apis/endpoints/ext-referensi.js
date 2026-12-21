@@ -3,10 +3,10 @@ import { ext } from '../ext-meta.js';
 export default [
   ext({
     slug: 'negara', name: 'Info Negara', category: 'Referensi', icon: 'Globe',
-    description: 'Data lengkap sebuah negara: ibu kota, populasi, luas, bahasa, mata uang, zona waktu, dan bendera.',
-    params: [['name', 'string', true, 'Nama negara (bahasa Inggris) atau kode 2 huruf.', 'Indonesia']],
-    example: { source: 'REST Countries', data: { nama: 'Indonesia', kode: 'ID', ibu_kota: ['Jakarta'], wilayah: 'Asia', populasi: 278000000, bahasa: ['Indonesian'], mata_uang: [{ kode: 'IDR', nama: 'Indonesian rupiah', simbol: 'Rp' }], bendera: 'https://flagcdn.com/w320/id.png' } },
-    fields: [['data.ibu_kota', 'array', 'Daftar ibu kota.'], ['data.mata_uang', 'array', 'Mata uang resmi.'], ['data.bendera', 'string', 'URL gambar bendera.']],
+    description: 'Data lengkap sebuah negara: ibu kota, populasi, luas, bahasa, mata uang, kode telepon, negara tetangga, dan bendera.',
+    params: [['name', 'string', true, 'Nama negara (bahasa Inggris) atau kode 2/3 huruf.', 'Indonesia']],
+    example: { source: 'mledoze/countries, World Bank (populasi), flagcdn.com (bendera)', data: { nama: 'Indonesia', nama_resmi: 'Republic of Indonesia', kode: 'ID', kode3: 'IDN', ibu_kota: ['Jakarta'], wilayah: 'Asia', subwilayah: 'South-Eastern Asia', populasi: 285721236, luas_km2: 1904569, bahasa: ['Indonesian'], mata_uang: [{ kode: 'IDR', nama: 'Indonesian rupiah', simbol: 'Rp' }], kode_telepon: '+62', domain: ['.id'], perbatasan: ['MYS', 'PNG', 'TLS'], koordinat: { lat: -5, lng: 120 }, bendera_emoji: '\ud83c\uddee\ud83c\udde9', bendera: 'https://flagcdn.com/w320/id.png' } },
+    fields: [['data.ibu_kota', 'array', 'Daftar ibu kota.'], ['data.populasi', 'number', 'Populasi terbaru (World Bank), bisa null.'], ['data.mata_uang', 'array', 'Mata uang resmi.'], ['data.bendera', 'string', 'URL gambar bendera.']],
   }),
   ext({
     slug: 'kamus', name: 'Kamus Inggris', category: 'Referensi', icon: 'BookA',
@@ -14,17 +14,6 @@ export default [
     params: [['word', 'string', true, 'Satu kata bahasa Inggris.', 'serendipity']],
     example: { source: 'Free Dictionary API', data: { kata: 'serendipity', fonetik: '/\u02ccs\u025b\u027e\u0259n\u02c8d\u026ap\u026ati/', audio: '', arti: [{ jenis: 'noun', definisi: [{ definisi: 'The faculty of making fortunate discoveries by accident.', contoh: '' }], sinonim: [] }] } },
     fields: [['data.arti', 'array', 'Arti per jenis kata (noun, verb, dst).']],
-  }),
-  ext({
-    slug: 'translate', name: 'Terjemahan', category: 'Referensi', icon: 'Languages',
-    description: 'Terjemahkan teks pendek (maks 500 karakter) antar bahasa. Gunakan from=auto untuk deteksi otomatis. Memakai kuota gratis MyMemory, jadi sesekali bisa terkena batas permintaan (HTTP 429).',
-    params: [
-      ['text', 'string', true, 'Teks yang diterjemahkan.', 'Good morning'],
-      ['from', 'string', false, 'Kode bahasa asal. Default en.', 'en'],
-      ['to', 'string', false, 'Kode bahasa tujuan. Default id.', 'id'],
-    ],
-    example: { source: 'MyMemory', data: { teks: 'Good morning', dari: 'en', ke: 'id', hasil: 'Selamat pagi', akurasi: 1 } },
-    fields: [['data.hasil', 'string', 'Teks terjemahan.']],
   }),
   ext({
     slug: 'buku', name: 'Cari Buku', category: 'Referensi', icon: 'Library',
