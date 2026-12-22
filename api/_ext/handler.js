@@ -16,7 +16,7 @@ const TTL = {
   negara: 86400, kurs: 600, crypto: 60, 'jadwal-sholat': 3600, quran: 86400, hijriah: 3600, 'hari-libur': 86400,
   geocode: 86400, 'kualitas-udara': 600, matahari: 3600, 'prakiraan-cuaca': 600, 'gempa-list': 60, 'on-this-day': 3600,
   buku: 3600, 'tv-series': 3600, 'anime-info': 3600, kamus: 86400, pypi: 300, pokemon: 86400,
-  'dns-lookup': 60, iss: 5, alkitab: 86400, 'anime-cari': 3600, 'anime-detail': 86400, 'anime-top': 3600, 'anime-musim': 3600, 'anime-jadwal': 3600, hadits: 86400, 'asmaul-husna': 86400,
+  'dns-lookup': 60, iss: 5, alkitab: 86400, 'manga-cari': 3600, 'karakter-anime': 3600, 'anime-rekomendasi': 86400, ghibli: 86400, koktail: 86400, 'itunes-cari': 3600, 'docker-hub': 600, buah: 86400, 'anime-cari': 3600, 'anime-detail': 86400, 'anime-top': 3600, 'anime-musim': 3600, 'anime-jadwal': 3600, hadits: 86400, 'asmaul-husna': 86400,
 };
 const CACHE_MAX = 300;
 const cache = new Map();
