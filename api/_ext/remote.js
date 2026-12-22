@@ -1,5 +1,6 @@
 // Endpoint yang mengambil data dari API publik gratis (tanpa API key).
 import crypto from 'node:crypto';
+import { KITAB, cariKitab } from './alkitab-data.js';
 import { ApiError, getJson, qs, enc, pad2, todayWIB, stripHtml, str, num, oneOf, geocode, geocodeMany } from './core.js';
 
 const WMO = {
@@ -162,6 +163,108 @@ export const remote = {
         domain: c.tld || [], perbatasan: c.borders || [], koordinat: { lat: c.latlng?.[0] ?? null, lng: c.latlng?.[1] ?? null },
         bendera_emoji: c.flag || '', bendera: `https://flagcdn.com/w320/${String(c.cca2).toLowerCase()}.png`,
       },
+    };
+  },
+
+  alkitab: async (q) => {
+    const BASE = 'https://bible.helloao.org/api';
+    const daftar = await getJson(`${BASE}/available_translations.json`);
+    const semua = Array.isArray(daftar?.translations) ? daftar.translations : [];
+    const indo = semua.filter((t) => t && (t.language === 'ind' || t.language === 'id' || /indones/i.test(`${t.languageName || ''} ${t.languageEnglishName || ''}`)));
+    const infoTr = (t) => ({ id: t.id, nama: t.name || t.englishName || t.id, bahasa: t.languageEnglishName || t.languageName || t.language || '' });
+
+    const kitabQ = str(q, 'kitab', { max: 40 });
+    if (!kitabQ) {
+      return {
+        source: 'HelloAO Free Use Bible API',
+        data: {
+          kitab: KITAB.map(([kode, nama, inggris, pasal]) => ({ kode, nama, nama_inggris: inggris, jumlah_pasal: pasal })),
+          terjemahan_indonesia: indo.map(infoTr),
+        },
+      };
+    }
+    const kitab = cariKitab(kitabQ);
+    if (!kitab) throw new ApiError(400, 'Kitab tidak dikenali. Kosongkan "kitab" untuk melihat daftar, atau pakai nama Indonesia/Inggris atau kode 3 huruf (mis. Yohanes, John, JHN).');
+    const pasal = num(q, 'pasal', { required: true, min: 1, max: kitab[3], int: true });
+    const dari = num(q, 'ayat', { min: 1, int: true });
+    const sampai = num(q, 'sampai', { min: 1, int: true });
+    if (dari && sampai && sampai < dari) throw new ApiError(400, 'Parameter "sampai" tidak boleh lebih kecil dari "ayat".');
+
+    let tr = str(q, 'terjemahan', { max: 40 });
+    if (tr && !/^[A-Za-z0-9_.-]+$/.test(tr)) throw new ApiError(400, 'Parameter "terjemahan" tidak valid. Lihat daftar id di endpoint ini tanpa parameter "kitab".');
+    let cadangan = false;
+    if (!tr) {
+      if (indo[0]) tr = indo[0].id;
+      else { tr = 'BSB'; cadangan = true; }
+    }
+    const meta = semua.find((t) => t?.id === tr);
+
+    let d;
+    try {
+      d = await getJson(`${BASE}/${enc(tr)}/${kitab[0]}/${pasal}.json`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) throw new ApiError(404, 'Pasal tidak ditemukan pada terjemahan ini.');
+      throw e;
+    }
+    const teks = (n) => {
+      if (typeof n === 'string') return n;
+      if (Array.isArray(n)) return n.map(teks).join(' ');
+      if (n && typeof n === 'object') {
+        if (typeof n.text === 'string') return n.text;
+        if (n.content != null) return teks(n.content);
+      }
+      return '';
+    };
+    const isi = Array.isArray(d?.chapter?.content) ? d.chapter.content : null;
+    if (!isi) throw new ApiError(502, 'Format respons sumber tidak dikenali.');
+    let ayat = isi.filter((x) => x?.type === 'verse').map((x) => ({ nomor: Number(x.number), teks: teks(x.content).replace(/\s+/g, ' ').trim() }));
+    if (dari) ayat = ayat.filter((a) => a.nomor >= dari && a.nomor <= (sampai || dari));
+    if (!ayat.length) throw new ApiError(404, 'Ayat tidak ditemukan.');
+    return {
+      source: 'HelloAO Free Use Bible API',
+      data: {
+        kitab: { kode: kitab[0], nama: kitab[1], nama_inggris: kitab[2] },
+        pasal,
+        terjemahan: meta ? infoTr(meta) : { id: tr, nama: tr, bahasa: '' },
+        ...(cadangan ? { catatan: 'Belum ada terjemahan Indonesia di sumber, memakai terjemahan Inggris (BSB).' } : {}),
+        ayat,
+      },
+    };
+  },
+
+  hadits: async (q) => {
+    const BASE = 'https://api.hadith.gading.dev';
+    const kitab = str(q, 'kitab', { max: 30 }).toLowerCase();
+    if (!kitab) {
+      const d = await getJson(`${BASE}/books`);
+      const list = Array.isArray(d?.data) ? d.data : [];
+      return { source: 'Hadith API (gading.dev)', data: { kitab: list.map((b) => ({ id: b.id, nama: b.name, jumlah_hadits: b.available })) } };
+    }
+    if (!/^[a-z-]+$/.test(kitab)) throw new ApiError(400, 'Parameter "kitab" tidak valid. Kosongkan untuk melihat daftar kitab.');
+    const nomor = num(q, 'nomor', { min: 1, int: true });
+    const dari = num(q, 'dari', { min: 1, int: true });
+    const sampai = num(q, 'sampai', { min: 1, int: true });
+    let url;
+    if (nomor) url = `${BASE}/books/${kitab}/${nomor}`;
+    else if (dari) {
+      const akhir = sampai || dari + 4;
+      if (akhir < dari) throw new ApiError(400, 'Parameter "sampai" tidak boleh lebih kecil dari "dari".');
+      if (akhir - dari + 1 > 20) throw new ApiError(400, 'Maksimal 20 hadits per permintaan.');
+      url = `${BASE}/books/${kitab}?range=${dari}-${akhir}`;
+    } else throw new ApiError(400, 'Isi "nomor" untuk satu hadits, atau "dari" (dan opsional "sampai") untuk rentang.');
+    let d;
+    try {
+      d = await getJson(url);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) throw new ApiError(404, 'Hadits atau kitab tidak ditemukan.');
+      throw e;
+    }
+    const raw = d?.data?.contents;
+    const items = (Array.isArray(raw) ? raw : raw ? [raw] : []).map((h) => ({ nomor: h.number, arab: h.arab, terjemahan: h.id }));
+    if (!items.length) throw new ApiError(404, 'Hadits tidak ditemukan.');
+    return {
+      source: 'Hadith API (gading.dev)',
+      data: { kitab: { id: d.data.id || kitab, nama: d.data.name || kitab, jumlah_hadits: d.data.available ?? null }, hadits: items },
     };
   },
 
