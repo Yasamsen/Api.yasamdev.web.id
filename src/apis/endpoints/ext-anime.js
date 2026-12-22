@@ -7,7 +7,7 @@ const FIELD = [['data[].skor', 'number', 'Skor MyAnimeList (skala 10).'], ['data
 export default [
   ext({
     slug: 'anime-cari', name: 'Cari Anime (MAL)', category: 'Anime', icon: 'Search',
-    description: 'Cari anime dari database MyAnimeList: skor, peringkat, studio, genre, sinopsis, dan poster. Hasil 18+ disaring.',
+    description: 'Cari anime dari database MyAnimeList: skor, peringkat, studio, genre, sinopsis, dan poster. Tanpa penyaringan konten 18+.',
     params: [['q', 'string', true, 'Judul anime.', 'fullmetal alchemist'], ['jenis', 'string', false, 'tv, movie, ova, ona, special, atau music.', 'tv'], LIMIT(8, 15)],
     example: { source: 'Jikan (MyAnimeList)', data: [ANIME_EX] },
     fields: FIELD,
