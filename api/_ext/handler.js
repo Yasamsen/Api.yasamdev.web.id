@@ -18,6 +18,8 @@ const TTL = {
   geocode: 86400, 'kualitas-udara': 600, matahari: 3600, 'prakiraan-cuaca': 600, 'gempa-list': 60, 'on-this-day': 3600,
   buku: 3600, 'tv-series': 3600, 'anime-info': 3600, kamus: 86400, pypi: 300, pokemon: 86400,
   'dns-lookup': 60, iss: 5,
+  alkitab: 86400, 'surat-info': 86400, 'anime-trending': 600, 'anime-detail': 3600, 'manga-info': 3600,
+  'karakter-anime': 3600, 'anime-jadwal': 600, 'foto-negara': 86400,
 };
 const CACHE_MAX = 300;
 const cache = new Map();
