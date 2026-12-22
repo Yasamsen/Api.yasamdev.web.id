@@ -1,36 +1,30 @@
-// SEMENTARA: probe sumber data. Akan diganti endpoint sungguhan.
+// SEMENTARA: probe sumber data (ronde 2). Akan diganti endpoint sungguhan.
 import { UA } from './core.js';
 
 const GET = [
-  'https://beeble.vercel.app/api/v1/passage/Yoh/3?ver=tb',
-  'https://alkitab.sabda.org/api/passage.php?passage=Yoh+3:16',
-  'https://bible-api.com/john+3:16?translation=kjv',
-  'https://nekos.best/api/v2/neko',
-  'https://api.waifu.pics/sfw/waifu',
-  'https://api.jikan.moe/v4/top/anime?limit=1',
-  'https://api.animechan.io/v1/quotes/random',
-  'https://kitsu.io/api/edge/trending/anime?limit=1',
-  'https://equran.id/api/doa',
-  'https://equran.id/api/v2/doa',
-  'https://api.hadith.gading.dev/books',
-  'https://en.wikipedia.org/api/rest_v1/page/summary/Indonesia',
+  ['sabda-full', 'https://alkitab.sabda.org/api/passage.php?passage=Yoh+3:16-17', 700],
+  ['sabda-ver', 'https://alkitab.sabda.org/api/passage.php?passage=Yoh+3:16&ver=ayt', 400],
+  ['sabda-versions', 'https://alkitab.sabda.org/api/bible.php', 500],
+  ['beeble-list', 'https://beeble.vercel.app/api/v1/passage/list', 400],
+  ['nekos-endpoints', 'https://nekos.best/api/v2/endpoints', 500],
+  ['nekos-waifu', 'https://nekos.best/api/v2/waifu', 400],
+  ['nekosapi', 'https://api.nekosapi.com/v4/images/random?rating=safe&limit=1', 400],
+  ['otakugifs', 'https://api.otakugifs.xyz/gif?reaction=hug', 200],
+  ['commons', 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=Indonesia%20landscape&gsrnamespace=6&gsrlimit=3&prop=imageinfo&iiprop=url|mime&iiurlwidth=800&format=json', 700],
+  ['equran-surat', 'https://equran.id/api/v2/surat/1', 300],
+  ['kitsu-char', 'https://kitsu.io/api/edge/characters?filter[name]=naruto&page[limit]=1', 400],
 ];
 
 export const more = {
   'probe-temp': async () => {
     const out = [];
-    await Promise.all(GET.map(async (u) => {
+    await Promise.all(GET.map(async ([name, u, n]) => {
       try {
         const r = await fetch(u, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
         const t = await r.text();
-        out.push({ url: u, status: r.status, bytes: t.length, body: t.slice(0, 160).replace(/\s+/g, ' ') });
-      } catch (e) { out.push({ url: u, error: String(e?.message || e) }); }
+        out.push({ name, status: r.status, bytes: t.length, body: t.slice(0, n).replace(/\s+/g, ' ') });
+      } catch (e) { out.push({ name, error: String(e?.message || e) }); }
     }));
-    try {
-      const r = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': UA }, body: JSON.stringify({ query: '{ Media(search: "Naruto", type: ANIME) { id title { romaji } averageScore } }' }), signal: AbortSignal.timeout(8000) });
-      const t = await r.text();
-      out.push({ url: 'anilist POST', status: r.status, body: t.slice(0, 160) });
-    } catch (e) { out.push({ url: 'anilist POST', error: String(e?.message || e) }); }
-    return { source: 'probe', data: out.sort((a, b) => String(a.url).localeCompare(String(b.url))) };
+    return { source: 'probe', data: out.sort((a, b) => String(a.name).localeCompare(String(b.name))) };
   },
 };
