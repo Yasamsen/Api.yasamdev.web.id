@@ -600,6 +600,115 @@ export const remote = {
     return { source: 'Jikan (MyAnimeList)', data: { hari, anime: jikanList(d) } };
   },
 
+  'manga-cari': async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const limit = num(q, 'limit', { def: 8, min: 1, max: 15, int: true });
+    const d = await jikanGet(`https://api.jikan.moe/v4/manga?${qs({ q: query, limit: String(limit) })}`);
+    const seen = new Set();
+    return {
+      source: 'Jikan (MyAnimeList)',
+      data: (Array.isArray(d?.data) ? d.data : []).filter((m) => m && !seen.has(m.mal_id) && seen.add(m.mal_id)).map((m) => ({
+        id: m.mal_id, judul: m.title, judul_inggris: m.title_english || '', jenis: m.type || '', bab: m.chapters ?? null, volume: m.volumes ?? null,
+        status: m.status || '', skor: m.score ?? null, peringkat: m.rank ?? null, penulis: (m.authors || []).map((x) => x.name), genre: (m.genres || []).map((x) => x.name),
+        sinopsis: m.synopsis || '', gambar: m.images?.jpg?.image_url || '', url: m.url || '',
+      })),
+    };
+  },
+
+  'karakter-anime': async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const limit = num(q, 'limit', { def: 8, min: 1, max: 15, int: true });
+    const d = await jikanGet(`https://api.jikan.moe/v4/characters?${qs({ q: query, limit: String(limit), order_by: 'favorites', sort: 'desc' })}`);
+    return {
+      source: 'Jikan (MyAnimeList)',
+      data: (Array.isArray(d?.data) ? d.data : []).map((c) => ({
+        id: c.mal_id, nama: c.name, nama_jepang: c.name_kanji || '', julukan: c.nicknames || [], favorit: c.favorites ?? null,
+        tentang: (c.about || '').slice(0, 1200), gambar: c.images?.jpg?.image_url || '', url: c.url || '',
+      })),
+    };
+  },
+
+  'anime-rekomendasi': async (q) => {
+    const id = num(q, 'id', { required: true, min: 1, int: true });
+    const limit = num(q, 'limit', { def: 10, min: 1, max: 25, int: true });
+    const d = await jikanGet(`https://api.jikan.moe/v4/anime/${id}/recommendations`);
+    const list = (Array.isArray(d?.data) ? d.data : []).filter((r) => r?.entry).slice(0, limit);
+    return { source: 'Jikan (MyAnimeList)', data: list.map((r) => ({ id: r.entry.mal_id, judul: r.entry.title, suara: r.votes ?? null, gambar: r.entry.images?.jpg?.image_url || '', url: r.entry.url || '' })) };
+  },
+
+  ghibli: async (q) => {
+    const query = str(q, 'q', { max: 80 }).toLowerCase();
+    const d = await getJson('https://ghibliapi.vercel.app/films');
+    let list = Array.isArray(d) ? d : [];
+    if (query) list = list.filter((f) => `${f.title} ${f.original_title} ${f.original_title_romanised}`.toLowerCase().includes(query));
+    if (!list.length) throw new ApiError(404, 'Film tidak ditemukan.');
+    return {
+      source: 'Studio Ghibli API',
+      data: list.map((f) => ({
+        id: f.id, judul: f.title, judul_jepang: f.original_title || '', judul_romaji: f.original_title_romanised || '', sutradara: f.director, produser: f.producer,
+        tahun: Number(f.release_date) || null, durasi_menit: Number(f.running_time) || null, skor_rt: Number(f.rt_score) || null, sinopsis: f.description || '', poster: f.image || '',
+      })),
+    };
+  },
+
+  koktail: async (q) => {
+    const query = str(q, 'q', { required: true, max: 60 });
+    const d = await getJson(`https://www.thecocktaildb.com/api/json/v1/1/search.php?${qs({ s: query })}`);
+    const list = Array.isArray(d?.drinks) ? d.drinks : [];
+    if (!list.length) throw new ApiError(404, 'Koktail tidak ditemukan.');
+    return {
+      source: 'TheCocktailDB',
+      data: list.slice(0, 10).map((x) => {
+        const bahan = [];
+        for (let i = 1; i <= 15; i++) {
+          const n = x[`strIngredient${i}`];
+          if (n && String(n).trim()) bahan.push({ bahan: String(n).trim(), takaran: String(x[`strMeasure${i}`] || '').trim() });
+        }
+        return { id: x.idDrink, nama: x.strDrink, kategori: x.strCategory || '', beralkohol: x.strAlcoholic || '', gelas: x.strGlass || '', bahan, cara: x.strInstructions || '', gambar: x.strDrinkThumb || '' };
+      }),
+    };
+  },
+
+  'itunes-cari': async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const limit = num(q, 'limit', { def: 10, min: 1, max: 25, int: true });
+    const jenis = oneOfOpt(q, 'jenis', ['song', 'album', 'musicVideo', 'podcast', 'movie', 'ebook', 'software']) || 'song';
+    const negara = (str(q, 'negara', { max: 2 }) || 'ID').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(negara)) throw new ApiError(400, 'Parameter "negara" harus kode 2 huruf, mis. ID atau US.');
+    const d = await getJson(`https://itunes.apple.com/search?${qs({ term: query, entity: jenis, limit: String(limit), country: negara })}`);
+    return {
+      source: 'iTunes Search API',
+      data: (Array.isArray(d?.results) ? d.results : []).map((r) => ({
+        judul: r.trackName || r.collectionName || r.artistName || '', artis: r.artistName || '', album: r.collectionName || '', genre: r.primaryGenreName || '',
+        rilis: (r.releaseDate || '').slice(0, 10), harga: r.trackPrice ?? r.collectionPrice ?? null, mata_uang: r.currency || '',
+        cuplikan: r.previewUrl || '', gambar: (r.artworkUrl100 || '').replace('100x100', '600x600'), url: r.trackViewUrl || r.collectionViewUrl || r.artistViewUrl || '',
+      })),
+    };
+  },
+
+  'docker-hub': async (q) => {
+    const name = str(q, 'name', { required: true, max: 100 }).toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)?$/.test(name)) throw new ApiError(400, 'Format "name" salah. Contoh: nginx atau bitnami/redis.');
+    const path = name.includes('/') ? name : `library/${name}`;
+    const d = await getJson(`https://hub.docker.com/v2/repositories/${path}`);
+    return {
+      source: 'Docker Hub',
+      data: { nama: `${d.namespace}/${d.name}`, deskripsi: d.description || '', bintang: d.star_count ?? 0, diunduh: d.pull_count ?? 0, diperbarui: d.last_updated || '', dibuat: d.date_registered || '', pribadi: !!d.is_private, url: `https://hub.docker.com/${name.includes('/') ? 'r/' : '_/'}${name.replace(/^library\//, '')}` },
+    };
+  },
+
+  buah: async (q) => {
+    const name = str(q, 'name', { required: true, max: 40 }).toLowerCase();
+    if (!/^[a-z -]+$/.test(name)) throw new ApiError(400, 'Parameter "name" harus nama buah dalam bahasa Inggris, mis. apple.');
+    const d = await getJson(`https://www.fruityvice.com/api/fruit/${enc(name)}`);
+    if (!d || !d.name) throw new ApiError(404, 'Buah tidak ditemukan.');
+    const n = d.nutritions || {};
+    return {
+      source: 'Fruityvice',
+      data: { nama: d.name, famili: d.family || '', genus: d.genus || '', ordo: d.order || '', per_100g: { kalori: n.calories ?? null, lemak: n.fat ?? null, gula: n.sugar ?? null, karbohidrat: n.carbohydrates ?? null, protein: n.protein ?? null } },
+    };
+  },
+
   'anime-info': async (q) => {
     const query = str(q, 'q', { required: true, max: 100 });
     const limit = num(q, 'limit', { def: 5, min: 1, max: 10, int: true });
