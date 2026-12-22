@@ -60,7 +60,7 @@ export default [
   }),
   ext({
     slug: 'anime-info', name: 'Info Anime', category: 'Anime', icon: 'Film',
-    description: 'Cari anime: skor (skala 10), jumlah episode, status, sinopsis, dan poster dari Kitsu. Hasil 18+ otomatis disaring.',
+    description: 'Cari anime: skor (skala 10), jumlah episode, status, sinopsis, dan poster dari Kitsu. Tanpa penyaringan konten 18+.',
     params: [
       ['q', 'string', true, 'Judul anime.', 'one piece'],
       ['limit', 'number', false, 'Jumlah hasil (1\u201310). Default 5.', 3],

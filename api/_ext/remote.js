@@ -14,6 +14,19 @@ const WMO = {
 // Pilihan opsional: kosong = tidak dipakai, selain itu harus salah satu dari daftar.
 const oneOfOpt = (q, name, allowed) => (q[name] == null || String(q[name]).trim() === '' ? '' : oneOf(q, name, allowed));
 
+// Jikan kadang lambat atau membatasi permintaan: beri waktu lebih lama dan ulangi sekali.
+async function jikanGet(url) {
+  try {
+    return await getJson(url, { timeout: 20000 });
+  } catch (e) {
+    if (e instanceof ApiError && [429, 502, 504].includes(e.status)) {
+      await new Promise((r) => setTimeout(r, 1200));
+      return getJson(url, { timeout: 20000 });
+    }
+    throw e;
+  }
+}
+
 function jikanMap(a) {
   return {
     id: a.mal_id, judul: a.title, judul_inggris: a.title_english || '', jenis: a.type || '', episode: a.episodes ?? null, status: a.status || '',
@@ -537,15 +550,15 @@ export const remote = {
     const query = str(q, 'q', { required: true, max: 100 });
     const limit = num(q, 'limit', { def: 8, min: 1, max: 15, int: true });
     const jenis = oneOfOpt(q, 'jenis', ['tv', 'movie', 'ova', 'ona', 'special', 'music']);
-    const p = { q: query, limit: String(limit), sfw: 'true', order_by: 'popularity' };
+    const p = { q: query, limit: String(limit) };
     if (jenis) p.type = jenis;
-    const d = await getJson(`https://api.jikan.moe/v4/anime?${qs(p)}`);
+    const d = await jikanGet(`https://api.jikan.moe/v4/anime?${qs(p)}`);
     return { source: 'Jikan (MyAnimeList)', data: jikanList(d) };
   },
 
   'anime-detail': async (q) => {
     const id = num(q, 'id', { required: true, min: 1, int: true });
-    const d = await getJson(`https://api.jikan.moe/v4/anime/${id}/full`);
+    const d = await jikanGet(`https://api.jikan.moe/v4/anime/${id}/full`);
     const a = d?.data;
     if (!a || typeof a !== 'object') throw new ApiError(404, 'Anime tidak ditemukan.');
     return {
@@ -563,9 +576,9 @@ export const remote = {
   'anime-top': async (q) => {
     const filter = oneOfOpt(q, 'filter', ['airing', 'upcoming', 'bypopularity', 'favorite']);
     const limit = num(q, 'limit', { def: 10, min: 1, max: 25, int: true });
-    const p = { limit: String(limit), sfw: 'true' };
+    const p = { limit: String(limit) };
     if (filter) p.filter = filter;
-    const d = await getJson(`https://api.jikan.moe/v4/top/anime?${qs(p)}`);
+    const d = await jikanGet(`https://api.jikan.moe/v4/top/anime?${qs(p)}`);
     return { source: 'Jikan (MyAnimeList)', data: jikanList(d) };
   },
 
@@ -575,7 +588,7 @@ export const remote = {
     const limit = num(q, 'limit', { def: 15, min: 1, max: 25, int: true });
     if (!!tahun !== !!musim) throw new ApiError(400, 'Isi "tahun" dan "musim" bersamaan, atau kosongkan keduanya untuk musim berjalan.');
     const path = tahun ? `${tahun}/${musim}` : 'now';
-    const d = await getJson(`https://api.jikan.moe/v4/seasons/${path}?${qs({ limit: String(limit), sfw: 'true' })}`);
+    const d = await jikanGet(`https://api.jikan.moe/v4/seasons/${path}?${qs({ limit: String(limit) })}`);
     return { source: 'Jikan (MyAnimeList)', data: jikanList(d) };
   },
 
@@ -583,7 +596,7 @@ export const remote = {
     const hariIni = (() => { const w = todayWIB(); return ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(Date.UTC(w.y, w.m - 1, w.d)).getUTCDay()]; })();
     const hari = oneOf(q, 'hari', ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'], hariIni);
     const limit = num(q, 'limit', { def: 15, min: 1, max: 25, int: true });
-    const d = await getJson(`https://api.jikan.moe/v4/schedules?${qs({ filter: hari, limit: String(limit), sfw: 'true' })}`);
+    const d = await jikanGet(`https://api.jikan.moe/v4/schedules?${qs({ filter: hari, limit: String(limit) })}`);
     return { source: 'Jikan (MyAnimeList)', data: { hari, anime: jikanList(d) } };
   },
 
@@ -591,7 +604,7 @@ export const remote = {
     const query = str(q, 'q', { required: true, max: 100 });
     const limit = num(q, 'limit', { def: 5, min: 1, max: 10, int: true });
     const d = await getJson(`https://kitsu.io/api/edge/anime?${qs({ 'filter[text]': query, 'page[limit]': String(limit) })}`, { headers: { Accept: 'application/vnd.api+json' } });
-    const list = (Array.isArray(d.data) ? d.data : []).filter((a) => !a.attributes?.nsfw && a.attributes?.ageRating !== 'R18');
+    const list = Array.isArray(d.data) ? d.data : [];
     return {
       source: 'Kitsu',
       data: list.map((a) => {
