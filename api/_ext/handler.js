@@ -1,12 +1,13 @@
-// Endpoint tambahan SamApi: semua rute di ./remote.js dan ./local.js.
+// Endpoint tambahan SamApi: semua rute di ./remote.js, ./local.js, dan ./more.js.
 // File ini TIDAK menjadi fungsi Vercel sendiri (folder berawalan "_"). Semua request masuk lewat api/index.js,
 // sehingga melewati gerbang yang sama dengan endpoint lain: login / API key, kuota harian per user (userGate),
 // kunci / status error / batas request dari panel admin (adminGate), dan statistik halaman /status.
 import { ApiError } from './core.js';
 import { remote } from './remote.js';
 import { local } from './local.js';
+import { more } from './more.js';
 
-const HANDLERS = { ...remote, ...local };
+const HANDLERS = { ...remote, ...local, ...more };
 export const EXT_ROUTES = new Set(Object.keys(HANDLERS));
 
 // Lama cache hasil (detik). Endpoint acak sengaja tidak di-cache.
