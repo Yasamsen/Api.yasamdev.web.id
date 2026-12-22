@@ -93,7 +93,7 @@ const SLUGS = {
   tools: ['ssweb', 'qrcode', 'tempmail', 'tourl', 'imgbb', 'web2apk', 'check-host', 'ip-lookup', 'add-subdomain',
     'shorturl', 'dns-lookup', 'pypi', 'uuid', 'password', 'hash', 'base64', 'warna', 'konversi-satuan', 'bmi', 'umur', 'terbilang', 'lorem'],
   social: ['reaction-wa', 'alight-send', 'alight-verify'],
-  fun: ['alya', 'quotes-anime', 'waifuimg', 'zerochan', 'alphacoders-random', 'deviantart-random', 'anime-info'],
+  fun: ['alya', 'quotes-anime', 'waifuimg', 'zerochan', 'alphacoders-random', 'deviantart-random', 'anime-info', 'anime-cari', 'anime-detail', 'anime-top', 'anime-musim', 'anime-jadwal'],
   hiburan: ['trivia', 'quote', 'fakta', 'saran', 'tebak-nama', 'random-animal', 'pokemon', 'zodiak'],
   adult: ['favorite-random', 'nsfw-random', 'nsfw-random1', 'tai1', 'tai', 'imgviral'],
 };

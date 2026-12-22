@@ -11,6 +11,23 @@ const WMO = {
   80: 'Hujan singkat ringan', 81: 'Hujan singkat sedang', 82: 'Hujan singkat deras', 85: 'Salju singkat ringan', 86: 'Salju singkat lebat',
   95: 'Badai petir', 96: 'Badai petir dengan es ringan', 99: 'Badai petir dengan es lebat',
 };
+// Pilihan opsional: kosong = tidak dipakai, selain itu harus salah satu dari daftar.
+const oneOfOpt = (q, name, allowed) => (q[name] == null || String(q[name]).trim() === '' ? '' : oneOf(q, name, allowed));
+
+function jikanMap(a) {
+  return {
+    id: a.mal_id, judul: a.title, judul_inggris: a.title_english || '', jenis: a.type || '', episode: a.episodes ?? null, status: a.status || '',
+    skor: a.score ?? null, peringkat: a.rank ?? null, tahun: a.year ?? null, musim: a.season || '',
+    studio: (a.studios || []).map((x) => x.name), genre: (a.genres || []).map((x) => x.name),
+    sinopsis: a.synopsis || '', gambar: a.images?.jpg?.image_url || '', url: a.url || '',
+  };
+}
+// Jikan kadang mengembalikan entri ganda pada daftar musiman/jadwal.
+function jikanList(d) {
+  const seen = new Set();
+  return (Array.isArray(d?.data) ? d.data : []).filter((a) => a && !seen.has(a.mal_id) && seen.add(a.mal_id)).map(jikanMap);
+}
+
 const cuaca = (c) => WMO[c] || 'Tidak diketahui';
 
 function kategoriAqi(v) {
@@ -190,22 +207,27 @@ export const remote = {
     const sampai = num(q, 'sampai', { min: 1, int: true });
     if (dari && sampai && sampai < dari) throw new ApiError(400, 'Parameter "sampai" tidak boleh lebih kecil dari "ayat".');
 
-    let tr = str(q, 'terjemahan', { max: 40 });
-    if (tr && !/^[A-Za-z0-9_.-]+$/.test(tr)) throw new ApiError(400, 'Parameter "terjemahan" tidak valid. Lihat daftar id di endpoint ini tanpa parameter "kitab".');
-    let cadangan = false;
-    if (!tr) {
-      if (indo[0]) tr = indo[0].id;
-      else { tr = 'BSB'; cadangan = true; }
+    const pilihan = str(q, 'terjemahan', { max: 40 });
+    if (pilihan && !/^[A-Za-z0-9_.-]+$/.test(pilihan)) throw new ApiError(400, 'Parameter "terjemahan" tidak valid. Lihat daftar id di endpoint ini tanpa parameter "kitab".');
+    // Jika terjemahan tidak diisi: coba semua terjemahan Indonesia, lalu BSB (Inggris) sebagai cadangan.
+    const kandidat = pilihan ? [pilihan] : [...indo.map((t) => t.id), 'BSB'];
+    let d = null;
+    let tr = '';
+    const dicoba = [];
+    for (const id of kandidat) {
+      dicoba.push(id);
+      try {
+        d = await getJson(`${BASE}/${enc(id)}/${kitab[0]}/${pasal}.json`);
+        if (Array.isArray(d?.chapter?.content)) { tr = id; break; }
+        d = null;
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 404 || e.status === 502)) continue;
+        throw e;
+      }
     }
+    if (!d) throw new ApiError(404, `Pasal tidak ditemukan. Terjemahan yang dicoba: ${dicoba.join(', ')}.`);
     const meta = semua.find((t) => t?.id === tr);
-
-    let d;
-    try {
-      d = await getJson(`${BASE}/${enc(tr)}/${kitab[0]}/${pasal}.json`);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404) throw new ApiError(404, 'Pasal tidak ditemukan pada terjemahan ini.');
-      throw e;
-    }
+    const cadangan = !pilihan && !indo.some((t) => t.id === tr);
     const teks = (n) => {
       if (typeof n === 'string') return n;
       if (Array.isArray(n)) return n.map(teks).join(' ');
@@ -226,7 +248,7 @@ export const remote = {
         kitab: { kode: kitab[0], nama: kitab[1], nama_inggris: kitab[2] },
         pasal,
         terjemahan: meta ? infoTr(meta) : { id: tr, nama: tr, bahasa: '' },
-        ...(cadangan ? { catatan: 'Belum ada terjemahan Indonesia di sumber, memakai terjemahan Inggris (BSB).' } : {}),
+        ...(cadangan ? { catatan: `Terjemahan Indonesia tidak memiliki pasal ini di sumber, memakai ${tr} (Inggris).` } : {}),
         ayat,
       },
     };
@@ -509,6 +531,60 @@ export const remote = {
         gambar: d.sprites?.other?.['official-artwork']?.front_default || d.sprites?.front_default || '',
       },
     };
+  },
+
+  'anime-cari': async (q) => {
+    const query = str(q, 'q', { required: true, max: 100 });
+    const limit = num(q, 'limit', { def: 8, min: 1, max: 15, int: true });
+    const jenis = oneOfOpt(q, 'jenis', ['tv', 'movie', 'ova', 'ona', 'special', 'music']);
+    const p = { q: query, limit: String(limit), sfw: 'true', order_by: 'popularity' };
+    if (jenis) p.type = jenis;
+    const d = await getJson(`https://api.jikan.moe/v4/anime?${qs(p)}`);
+    return { source: 'Jikan (MyAnimeList)', data: jikanList(d) };
+  },
+
+  'anime-detail': async (q) => {
+    const id = num(q, 'id', { required: true, min: 1, int: true });
+    const d = await getJson(`https://api.jikan.moe/v4/anime/${id}/full`);
+    const a = d?.data;
+    if (!a || typeof a !== 'object') throw new ApiError(404, 'Anime tidak ditemukan.');
+    return {
+      source: 'Jikan (MyAnimeList)',
+      data: {
+        ...jikanMap(a),
+        judul_jepang: a.title_japanese || '', durasi: a.duration || '', rating_usia: a.rating || '', anggota: a.members ?? null, favorit: a.favorites ?? null,
+        tayang: a.aired?.string || '', siaran: a.broadcast?.string || '', sumber_cerita: a.source || '', trailer: a.trailer?.url || '',
+        lagu_pembuka: (a.theme?.openings || []).slice(0, 5), lagu_penutup: (a.theme?.endings || []).slice(0, 5),
+        tema: (a.themes || []).map((g) => g.name),
+      },
+    };
+  },
+
+  'anime-top': async (q) => {
+    const filter = oneOfOpt(q, 'filter', ['airing', 'upcoming', 'bypopularity', 'favorite']);
+    const limit = num(q, 'limit', { def: 10, min: 1, max: 25, int: true });
+    const p = { limit: String(limit), sfw: 'true' };
+    if (filter) p.filter = filter;
+    const d = await getJson(`https://api.jikan.moe/v4/top/anime?${qs(p)}`);
+    return { source: 'Jikan (MyAnimeList)', data: jikanList(d) };
+  },
+
+  'anime-musim': async (q) => {
+    const tahun = num(q, 'tahun', { min: 1960, max: 2100, int: true });
+    const musim = oneOfOpt(q, 'musim', ['winter', 'spring', 'summer', 'fall']);
+    const limit = num(q, 'limit', { def: 15, min: 1, max: 25, int: true });
+    if (!!tahun !== !!musim) throw new ApiError(400, 'Isi "tahun" dan "musim" bersamaan, atau kosongkan keduanya untuk musim berjalan.');
+    const path = tahun ? `${tahun}/${musim}` : 'now';
+    const d = await getJson(`https://api.jikan.moe/v4/seasons/${path}?${qs({ limit: String(limit), sfw: 'true' })}`);
+    return { source: 'Jikan (MyAnimeList)', data: jikanList(d) };
+  },
+
+  'anime-jadwal': async (q) => {
+    const hariIni = (() => { const w = todayWIB(); return ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(Date.UTC(w.y, w.m - 1, w.d)).getUTCDay()]; })();
+    const hari = oneOf(q, 'hari', ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'], hariIni);
+    const limit = num(q, 'limit', { def: 15, min: 1, max: 25, int: true });
+    const d = await getJson(`https://api.jikan.moe/v4/schedules?${qs({ filter: hari, limit: String(limit), sfw: 'true' })}`);
+    return { source: 'Jikan (MyAnimeList)', data: { hari, anime: jikanList(d) } };
   },
 
   'anime-info': async (q) => {

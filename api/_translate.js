@@ -16,7 +16,7 @@ const CONCURRENCY = 6;
 const mem = new Map();
 
 // Field yang isinya nama/kode/data mentah, bukan kalimat untuk dibaca.
-const SKIP_KEY = /^(id|slug|url|uri|link|href|src|image|img|thumbnail|thumb|avatar|icon|email|phone|ip|host|domain|code|kode|hash|token|key|apikey|lang|language|bahasa|currency|symbol|timezone|zona_waktu|date|tanggal|time|jam|name|nama|city|kota|username|login|title|judul|artist|artis|author|singer|album|track|channel|owner|source|sumber|endpoint|route|method|version|format|ext|mime|type|unit|satuan|filename|file|path|status|lyrics|lirik|html|transcript|subtitle|query|keyword|kata_kunci|input|word|kata|lema|term|penulis|pengarang|pembuat|lisensi|license|versi|halaman|beranda|homepage|python|diunggah|upload|uploader|publisher|penerbit|teks|arab|latin|terjemahan|catatan)$/i;
+const SKIP_KEY = /^(id|slug|url|uri|link|href|src|image|img|thumbnail|thumb|avatar|icon|email|phone|ip|host|domain|code|kode|hash|token|key|apikey|lang|language|bahasa|currency|symbol|timezone|zona_waktu|date|tanggal|time|jam|name|nama|city|kota|username|login|title|judul|artist|artis|author|singer|album|track|channel|owner|source|sumber|endpoint|route|method|version|format|ext|mime|type|unit|satuan|filename|file|path|status|lyrics|lirik|html|transcript|subtitle|query|keyword|kata_kunci|input|word|kata|lema|term|penulis|pengarang|pembuat|lisensi|license|versi|halaman|beranda|homepage|python|diunggah|upload|uploader|publisher|penerbit|studio|teks|arab|latin|terjemahan|catatan)$/i;
 const SKIP_KEY_SNAKE = /(_id|_url|_at|_code|_name)$/i;
 const SKIP_KEY_CAMEL = /[a-z](Id|Url|URL|At|Code|Name)$/;
 
