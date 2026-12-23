@@ -1,12 +1,13 @@
-// Endpoint tambahan SamApi: semua rute di ./remote.js dan ./local.js.
+// Endpoint tambahan SamApi: semua rute di ./remote.js, ./local.js, dan ./more.js.
 // File ini TIDAK menjadi fungsi Vercel sendiri (folder berawalan "_"). Semua request masuk lewat api/index.js,
 // sehingga melewati gerbang yang sama dengan endpoint lain: login / API key, kuota harian per user (userGate),
 // kunci / status error / batas request dari panel admin (adminGate), dan statistik halaman /status.
 import { ApiError } from './core.js';
 import { remote } from './remote.js';
 import { local } from './local.js';
+import { more } from './more.js';
 
-const HANDLERS = { ...remote, ...local };
+const HANDLERS = { ...remote, ...local, ...more };
 export const EXT_ROUTES = new Set(Object.keys(HANDLERS));
 
 // Lama cache hasil (detik). Endpoint acak sengaja tidak di-cache.
@@ -17,6 +18,7 @@ const TTL = {
   geocode: 86400, 'kualitas-udara': 600, matahari: 3600, 'prakiraan-cuaca': 600, 'gempa-list': 60, 'on-this-day': 3600,
   buku: 3600, 'tv-series': 3600, 'anime-info': 3600, kamus: 86400, pypi: 300, pokemon: 86400,
   'dns-lookup': 60, iss: 5, alkitab: 86400, 'manga-cari': 3600, 'karakter-anime': 3600, 'anime-rekomendasi': 86400, ghibli: 86400, koktail: 86400, 'itunes-cari': 3600, 'docker-hub': 600, buah: 86400, 'anime-cari': 3600, 'anime-detail': 86400, 'anime-top': 3600, 'anime-musim': 3600, 'anime-jadwal': 3600, hadits: 86400, 'asmaul-husna': 86400,
+  'surat-info': 86400, 'anime-trending': 600,
 };
 const CACHE_MAX = 300;
 const cache = new Map();
