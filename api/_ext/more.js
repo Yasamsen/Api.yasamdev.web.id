@@ -1,7 +1,7 @@
-// Endpoint tambahan (gelombang 2): Alkitab, doa & surat, anime/manga/karakter, foto negara.
+// Endpoint tambahan (gelombang 2): Alkitab, doa & surat, anime/manga/karakter, foto lanskap negara.
 // Semua memakai API publik tanpa API key. Masuk lewat api/index.js sehingga ikut login, kuota, dan gerbang admin.
 import crypto from 'node:crypto';
-import { ApiError, UA, getJson, qs, enc, pad2, todayWIB, stripHtml, str, num, oneOf } from './core.js';
+import { ApiError, UA, getJson, qs, pad2, todayWIB, stripHtml, str, num, oneOf } from './core.js';
 
 // ---------- helper ----------
 function netError(e) {
@@ -45,25 +45,31 @@ const cleanText = (s, max = 700) => {
     .replace(/~!.*?!~/gs, '') // buang spoiler AniList
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // [teks](url) -> teks
     .replace(/__|\*\*/g, '')
+    .replace(/^[A-Za-z][A-Za-z ]{0,25}:[ \t]*$/gm, '') // label kosong sisa spoiler, mis. "Family:"
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return t.length > max ? `${t.slice(0, max).trimEnd()}…` : t;
 };
 const xmlText = (s) => stripHtml(String(s || '').replace(/<[^>]*>/g, '')).replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
 const wibClock = (unix) => new Date(unix * 1000 + 7 * 3600 * 1000).toISOString().slice(11, 16);
+function shuffle(a) {
+  const r = [...a];
+  for (let i = r.length - 1; i > 0; i -= 1) { const j = crypto.randomInt(i + 1); [r[i], r[j]] = [r[j], r[i]]; }
+  return r;
+}
 
 // ---------- Alkitab (SABDA) ----------
 const AYAT_PILIHAN = [
   'Yohanes 3:16', 'Mazmur 23:1-6', 'Filipi 4:13', 'Yeremia 29:11', 'Roma 8:28', 'Amsal 3:5-6', 'Yesaya 41:10', 'Matius 11:28',
   'Yosua 1:9', '1 Korintus 13:4-7', 'Matius 6:33', 'Roma 12:2', 'Mazmur 121:1-2', 'Ibrani 11:1', 'Galatia 5:22-23', '2 Timotius 1:7',
   'Filipi 4:6-7', 'Matius 5:16', 'Mazmur 119:105', 'Roma 5:8', 'Matius 28:20', 'Efesus 2:8-9', 'Yesaya 40:31', 'Mazmur 37:4',
-  '2 Korintus 5:17', '1 Yohanes 4:19', 'Yakobus 1:5', 'Mazmur 46:2', 'Amsal 18:10', 'Ratapan 3:22-23',
+  '2 Korintus 5:17', '1 Yohanes 4:19', 'Yakobus 1:5', 'Amsal 18:10', 'Ratapan 3:22-23', 'Mazmur 27:1',
 ];
 
 async function sabda(passage, versi) {
   const xml = await fetchText(`https://alkitab.sabda.org/api/passage.php?${qs({ passage, ver: versi })}`);
   const verses = [...xml.matchAll(/<verse><number>(\d+)<\/number><text>([\s\S]*?)<\/text><\/verse>/g)]
-    .map((m) => ({ nomor: Number(m[1]), teks: xmlText(m[2]) }))
+    .map((m) => ({ nomor: Number(m[1]), teks: xmlText(m[2]).replace(/^\(\d+-\d+\)\s*/, '') })) // buang penanda penomoran ganda, mis. "(46-3)"
     .filter((v) => v.teks);
   if (!verses.length) throw new ApiError(404, 'Ayat tidak ditemukan. Contoh: kitab=Yohanes&pasal=3&ayat=16 atau passage=Yoh 3:16-18.');
   return {
@@ -92,7 +98,10 @@ async function loadDoa() {
   doaAt = Date.now();
   return doaCache;
 }
-const doaOut = (x) => ({ id: x.id, grup: x.grup, nama: x.nama, arab: x.ar, latin: x.tr, arti: x.idn, keterangan: x.tentang || '', tag: x.tag || [] });
+const doaOut = (x, full = true) => ({
+  id: x.id, grup: x.grup, nama: x.nama, arab: x.ar, latin: x.tr, arti: x.idn,
+  ...(full ? { keterangan: x.tentang || '' } : {}), tag: x.tag || [],
+});
 
 // ---------- Anime ----------
 const NEKOS_IMG = ['neko', 'waifu', 'kitsune', 'husbando'];
@@ -109,8 +118,8 @@ async function loadGifCats() {
 const MEDIA_FIELDS = 'id title{romaji english native} format status averageScore popularity genres description(asHtml:false) coverImage{large} siteUrl';
 const titleOf = (t) => ({ romaji: t?.romaji || '', inggris: t?.english || '', jepang: t?.native || '' });
 
-// ---------- Foto negara (Wikipedia) ----------
-const FOTO_SKIP = /flag|coat[_ ]of|emblem|seal|\bmap\b|_map|locator|location|logo|signature|portrait|arms|banner|president|prime[_ ]minister|king|queen/i;
+// ---------- Foto lanskap negara (Wikimedia Commons) ----------
+const NEGARA_THE = { 'united states': 'the United States', usa: 'the United States', 'united kingdom': 'the United Kingdom', uk: 'the United Kingdom', netherlands: 'the Netherlands', philippines: 'the Philippines' };
 
 export const more = {
   // ----- Alkitab -----
@@ -150,7 +159,7 @@ export const more = {
     if (cari) {
       const hasil = list.filter((d) => [d.nama, d.grup, d.idn].join(' ').toLowerCase().includes(cari)).slice(0, 10);
       if (!hasil.length) throw new ApiError(404, 'Doa tidak ditemukan. Coba kata kunci lain, mis. makan, tidur, masjid.');
-      return { source: 'equran.id', data: { total: hasil.length, hasil: hasil.map(doaOut) } };
+      return { source: 'equran.id', data: { total: hasil.length, catatan: 'Pakai parameter id untuk melihat keterangan lengkap sebuah doa.', hasil: hasil.map((x) => doaOut(x, false)) } };
     }
     return { source: 'equran.id', data: doaOut(list[crypto.randomInt(list.length)]) };
   },
@@ -196,18 +205,13 @@ export const more = {
 
   'anime-trending': async (q) => {
     const limit = num(q, 'limit', { def: 10, min: 1, max: 20, int: true });
-    const d = await getJson('https://kitsu.io/api/edge/trending/anime', { headers: { Accept: 'application/vnd.api+json' } });
-    const list = (Array.isArray(d.data) ? d.data : []).filter((a) => !a.attributes?.nsfw && a.attributes?.ageRating !== 'R18').slice(0, limit);
+    const d = await anilist('query($n:Int){Page(perPage:$n){media(type:ANIME,sort:TRENDING_DESC,isAdult:false){id title{romaji english} format status episodes averageScore genres coverImage{large} siteUrl}}}', { n: limit });
     return {
-      source: 'Kitsu',
-      data: list.map((a, i) => {
-        const t = a.attributes || {};
-        return {
-          peringkat: i + 1, id: a.id, judul: t.canonicalTitle, judul_inggris: t.titles?.en || '', jenis: t.subtype, episode: t.episodeCount ?? null, status: t.status,
-          skor: t.averageRating ? Number((Number(t.averageRating) / 10).toFixed(2)) : null, tayang_perdana: t.startDate || '', sinopsis: cleanText(t.synopsis, 400),
-          gambar: t.posterImage?.small || '', url: `https://kitsu.io/anime/${t.slug}`,
-        };
-      }),
+      source: 'AniList',
+      data: (d.Page?.media || []).map((m, i) => ({
+        peringkat: i + 1, id: m.id, judul: m.title?.romaji || '', judul_inggris: m.title?.english || '', format: m.format, status: m.status, episode: m.episodes,
+        skor: m.averageScore != null ? m.averageScore / 10 : null, genre: m.genres || [], gambar: m.coverImage?.large || '', url: m.siteUrl,
+      })),
     };
   },
 
@@ -280,27 +284,30 @@ export const more = {
     };
   },
 
-  // ----- Foto negara -----
+  // ----- Foto lanskap negara -----
   'foto-negara': async (q) => {
-    const negara = str(q, 'negara', { required: true, max: 60 });
-    const limit = num(q, 'limit', { def: 5, min: 1, max: 10, int: true });
-    const title = negara.replace(/\s+/g, '_');
-    const d = await getJson(`https://en.wikipedia.org/api/rest_v1/page/media-list/${enc(title)}`);
-    const items = (Array.isArray(d.items) ? d.items : [])
-      .filter((x) => x.type === 'image' && /\.jpe?g$/i.test(x.title || '') && !FOTO_SKIP.test(x.title || '') && x.srcset?.[0]?.src)
-      .slice(0, limit);
-    if (!items.length) throw new ApiError(404, 'Foto tidak ditemukan. Pakai nama negara dalam bahasa Inggris, mis. Indonesia, Japan, Brazil.');
+    const input = str(q, 'negara', { required: true, max: 60 });
+    if (!/^[A-Za-z .'-]+$/.test(input)) throw new ApiError(400, 'Gunakan nama negara dalam bahasa Inggris, mis. Indonesia, Japan, Brazil.');
+    const limit = num(q, 'limit', { def: 3, min: 1, max: 10, int: true });
+    const nama = NEGARA_THE[input.toLowerCase()] || input.toLowerCase().split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+    const d = await getJson(`https://commons.wikimedia.org/w/api.php?${qs({
+      action: 'query', generator: 'categorymembers', gcmtitle: `Category:Landscapes of ${nama}`, gcmtype: 'file', gcmlimit: '50',
+      prop: 'imageinfo', iiprop: 'url|extmetadata|mime', iiurlwidth: '1000', format: 'json', formatversion: '2',
+    })}`, { timeout: 9000 });
+    const pages = (Array.isArray(d.query?.pages) ? d.query.pages : []).filter((p) => p.imageinfo?.[0]?.mime === 'image/jpeg' && p.imageinfo[0].thumburl);
+    if (!pages.length) throw new ApiError(404, 'Foto lanskap tidak ditemukan. Pakai nama negara dalam bahasa Inggris, mis. Indonesia, Japan, Brazil.');
     return {
-      source: 'Wikipedia / Wikimedia Commons',
+      source: 'Wikimedia Commons',
       data: {
-        negara,
-        foto: items.map((x) => ({
-          judul: x.title.replace(/^File:/, '').replace(/_/g, ' ').replace(/\.\w+$/, ''),
-          url: `https:${x.srcset[0].src}`,
-          keterangan: x.caption?.text || '',
-          halaman: `https://commons.wikimedia.org/wiki/${enc(x.title)}`,
-        })),
-        catatan: 'Foto bebas lisensi dari Wikimedia Commons; cek halaman tiap foto untuk lisensi dan atribusi.',
+        negara: nama,
+        foto: shuffle(pages).slice(0, limit).map((p) => {
+          const i = p.imageinfo[0]; const em = i.extmetadata || {};
+          return {
+            judul: p.title.replace(/^File:/, '').replace(/_/g, ' ').replace(/\.\w+$/, ''), url: i.thumburl, url_asli: i.url,
+            fotografer: stripHtml(em.Artist?.value || ''), lisensi: em.LicenseShortName?.value || '', halaman: i.descriptionurl || '',
+          };
+        }),
+        catatan: 'Foto lanskap bebas lisensi dari Wikimedia Commons. Jika dipakai ulang, cantumkan fotografer dan lisensi sesuai halaman foto.',
       },
     };
   },
