@@ -1,5 +1,8 @@
 // TikTok downloader (video MP4 + audio MP3). Didaftarkan lewat api/_ext/handler.js, jadi MENGGANTIKAN handleTiktok lama
 // di api/index.js (rute ext dicek sebelum switch). Tetap lewat userGate/adminGate/statistik seperti biasa.
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { writeFile, readFile, unlink } from 'node:fs/promises';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import NodeFormData from 'form-data';
@@ -20,6 +23,28 @@ async function upload(buf, filename, contentType) {
     headers: { ...form.getHeaders() }, maxContentLength: Infinity, maxBodyLength: Infinity, timeout: 60000,
   });
   return { url: r.data?.url, size: r.data?.size };
+}
+
+// TikTok menyajikan audio sebagai M4A (AAC). Ubah ke MP3 sungguhan dengan ffmpeg (paket ffmpeg-static).
+async function toMp3(buf) {
+  const ffmpeg = (await import('ffmpeg-static').catch(() => null))?.default;
+  if (!ffmpeg) throw new Error('ffmpeg tidak tersedia');
+  const id = crypto.randomUUID();
+  const inp = `/tmp/${id}.m4a`;
+  const out = `/tmp/${id}.mp3`;
+  await writeFile(inp, buf);
+  try {
+    await new Promise((resolve, reject) => {
+      const p = spawn(ffmpeg, ['-y', '-i', inp, '-vn', '-codec:a', 'libmp3lame', '-b:a', '128k', out], { stdio: 'ignore' });
+      const timer = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('ffmpeg timeout')); }, 25000);
+      p.on('error', (e) => { clearTimeout(timer); reject(e); });
+      p.on('close', (code) => { clearTimeout(timer); return code === 0 ? resolve() : reject(new Error(`ffmpeg keluar dengan kode ${code}`)); });
+    });
+    return await readFile(out);
+  } finally {
+    unlink(inp).catch(() => {});
+    unlink(out).catch(() => {});
+  }
 }
 
 export const tiktokExt = {
@@ -55,9 +80,15 @@ export const tiktokExt = {
     })();
     const audioJob = audioUrl ? (async () => {
       const a = await download(audioUrl, headers);
-      const mp3 = !/mp4|m4a|aac/i.test(a.type);
-      const up = await upload(a.buf, `${user}_audio.${mp3 ? 'mp3' : 'm4a'}`, mp3 ? 'audio/mpeg' : 'audio/mp4');
-      return { ...up, format: mp3 ? 'mp3' : 'm4a' };
+      const isMp3 = /mpeg|mp3/i.test(a.type);
+      if (isMp3) return { ...(await upload(a.buf, `${user}_audio.mp3`, 'audio/mpeg')), format: 'mp3' };
+      try {
+        const mp3 = await toMp3(a.buf);
+        return { ...(await upload(mp3, `${user}_audio.mp3`, 'audio/mpeg')), format: 'mp3' };
+      } catch (e) {
+        console.error('tiktok toMp3:', e?.message || e); // cadangan: kirim apa adanya (M4A)
+        return { ...(await upload(a.buf, `${user}_audio.m4a`, 'audio/mp4')), format: 'm4a' };
+      }
     })() : Promise.reject(new Error('Video ini tidak punya data audio.'));
 
     const [vRes, aRes] = await Promise.allSettled([videoJob, audioJob]);
