@@ -23,6 +23,7 @@ import zlib from "node:zlib";
 import { vectorizeImage } from "./_vectorize.js";
 import { svgToAlightXml } from "./_svg-to-am.js";
 import { EXT_ROUTES, handleExt } from "./_ext/handler.js";
+import { publishEndpoint, publishStatus } from "./_ext/publish.js";
 import { installTranslate } from "./_translate.js";
 // Semua endpoint digabung ke 1 file supaya hanya dihitung 1 Serverless
 // Function oleh Vercel (Hobby plan cuma boleh maksimal 12 function).
@@ -14836,8 +14837,23 @@ async function handleAdmin(req, res, routeKey) {
   const view = () => ({ status: true, persistent, endpoints: cfg.endpoints, keys: cfg.keys.map(({ hash, ...k }) => k), settings: cfg.settings || {} });
 
   if (sub === "state" && req.method === "GET") return res.status(200).json(view());
+  if (sub === "tambah-endpoint/status" && req.method === "GET") return res.status(200).json({ status: true, ...publishStatus() });
   if (req.method !== "POST") return res.status(405).json({ status: false, message: "Method tidak diizinkan." });
   const b = await adminBody(req);
+
+  // Tambah endpoint dari panel: kode ditulis ke repo GitHub (commit / Pull Request), lalu Vercel deploy ulang.
+  if (sub === "tambah-endpoint") {
+    try {
+      const existing = Array.isArray(b.existing) ? b.existing.slice(0, 1000).map(String) : [];
+      const out = await publishEndpoint({
+        nama: b.nama, kode: b.kode, docs: b.docs, mode: b.mode === "main" ? "main" : "pr", timpa: !!b.timpa,
+        conflicts: new Set([...EXT_ROUTES, ...existing]),
+      });
+      return res.status(200).json({ status: true, ...out });
+    } catch (e) {
+      return res.status(Number(e?.status) || 500).json({ status: false, message: e?.message || "Gagal menambah endpoint." });
+    }
+  }
 
   if (sub === "endpoint") {
     const slug = String(b.slug || "").trim();
