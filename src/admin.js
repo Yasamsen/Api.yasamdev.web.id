@@ -29,7 +29,7 @@ async function call(path, body) {
   if (!r.ok) throw new Error(d.message || 'Permintaan gagal (' + r.status + ')');
   return d;
 }
-function logout() { token = ''; sessionStorage.removeItem('admin_token'); S = null; SN = null; UL = null; editing = null; render(); }
+function logout() { token = ''; sessionStorage.removeItem('admin_token'); S = null; SN = null; UL = null; AE.info = null; editing = null; render(); }
 
 const UNITS = { second: 'detik', minute: 'menit', hour: 'jam', day: 'hari' };
 const tile = (c, fg = '#14102b') => `style="--tile:rgb(var(--${c}));--tile-fg:${fg}"`;
@@ -99,14 +99,14 @@ function render() {
     <div class="flex items-center gap-2">${themeBtn()}<a class="chip !inline-flex items-center" href="/">${icon('ExternalLink', 'h-3.5 w-3.5')}Lihat situs</a><button class="chip" id="out">${icon('LogOut', 'h-3.5 w-3.5')}Keluar</button></div></header>
   ${S.persistent ? '' : `<div class="card page-enter mb-5 flex items-start gap-3 p-4" style="background:rgb(var(--yellow));color:rgb(var(--on-light))">${icon('TriangleAlert', 'mt-0.5 h-5 w-5 shrink-0')}<p class="text-sm font-bold">URLDATABASE belum diatur, jadi pengaturan hanya tersimpan di memori dan bisa hilang saat server restart. Isi URLDATABASE (MongoDB) di Vercel agar permanen.</p></div>`}
   <section class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">${statCard('Total endpoint', LIST.length, 'Layers', 'gold2')}${statCard('Sedang error', nErr, 'ShieldAlert', 'red')}${statCard('Dikunci', nLck, 'Lock', 'yellow')}${statCard('API key', S.keys.length, 'KeyRound', 'green')}</section>
-  <nav class="mb-4 flex gap-2" aria-label="Bagian admin"><button class="chip ${tab === 'endpoint' ? 'is-active' : ''}" data-tab="endpoint">Endpoint</button><button class="chip ${tab === 'keys' ? 'is-active' : ''}" data-tab="keys">API key</button><button class="chip ${tab === 'snippet' ? 'is-active' : ''}" data-tab="snippet">Snippet</button><button class="chip ${tab === 'users' ? 'is-active' : ''}" data-tab="users">Pengguna</button></nav>
+  <nav class="mb-4 flex gap-2" aria-label="Bagian admin"><button class="chip ${tab === 'endpoint' ? 'is-active' : ''}" data-tab="endpoint">Endpoint</button><button class="chip ${tab === 'keys' ? 'is-active' : ''}" data-tab="keys">API key</button><button class="chip ${tab === 'snippet' ? 'is-active' : ''}" data-tab="snippet">Snippet</button><button class="chip ${tab === 'users' ? 'is-active' : ''}" data-tab="users">Pengguna</button><button class="chip ${tab === 'add' ? 'is-active' : ''}" data-tab="add">Tambah endpoint</button></nav>
   ${tab === 'endpoint' ? `
   <section class="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><div class="flex min-w-0 items-center gap-3"><span class="iconbox h-10 w-10 shrink-0" ${tile(S.settings?.translate ? 'green' : 'lilac')}>${icon('Languages', 'h-5 w-5')}</span>
     <div class="min-w-0"><b class="text-sm">Terjemahkan respons ke Bahasa Indonesia</b><p class="text-xs leading-5 text-muted">Teks deskriptif dari sumber (mis. kondisi cuaca, ringkasan) diterjemahkan otomatis. Nama, URL, angka, dan kode tidak diubah. Bila layanan terjemahan gagal, teks asli tetap dikirim. Pengguna bisa menambah <code class="font-mono">?bahasa=en</code> untuk teks asli.</p></div></div>
     <button class="chip ${S.settings?.translate ? 'is-active' : ''}" id="trg" aria-pressed="${!!S.settings?.translate}">${icon('Languages', 'h-3.5 w-3.5')}${S.settings?.translate ? 'Aktif untuk semua' : 'Nonaktif'}</button></section>
   <div class="mb-4 grid gap-3 sm:grid-cols-[1fr_14rem]"><input class="input" type="search" id="q" placeholder="Cari endpoint" value="${esc(q)}" aria-label="Cari endpoint"><select class="input" id="cat" aria-label="Kategori"><option value="">Semua kategori</option>${cats.map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
   <section class="card" id="list">${shown.map(rowHtml).join('') || '<p class="p-6 text-sm text-muted">Tidak ada endpoint yang cocok. Ubah kata kunci atau kategori.</p>'}</section>
-  <p class="mt-3 text-xs leading-5 text-muted">Perubahan tersimpan otomatis. Endpoint berstatus Error menjawab pengguna dengan HTTP 503 dan pesan di atas. Endpoint yang dikunci butuh API key. Batas permintaan dihitung per alamat IP, atau per API key kalau pengguna memakai key; lewat batas, pengguna mendapat HTTP 429. Admin yang login tetap bisa mengakses semuanya. Bahasa respons per endpoint mengalahkan pengaturan global: pilih "Asli" untuk endpoint yang hasil terjemahannya kurang pas atau yang memang sudah berbahasa Indonesia.</p>` : tab === 'snippet' ? snippetTab() : tab === 'users' ? usersTab() : `
+  <p class="mt-3 text-xs leading-5 text-muted">Perubahan tersimpan otomatis. Endpoint berstatus Error menjawab pengguna dengan HTTP 503 dan pesan di atas. Endpoint yang dikunci butuh API key. Batas permintaan dihitung per alamat IP, atau per API key kalau pengguna memakai key; lewat batas, pengguna mendapat HTTP 429. Admin yang login tetap bisa mengakses semuanya. Bahasa respons per endpoint mengalahkan pengaturan global: pilih "Asli" untuk endpoint yang hasil terjemahannya kurang pas atau yang memang sudah berbahasa Indonesia.</p>` : tab === 'snippet' ? snippetTab() : tab === 'users' ? usersTab() : tab === 'add' ? addTab() : `
   <section class="card mb-5 p-5"><h2 class="font-display text-lg">Buat API key</h2>
     <div class="mt-3 grid gap-3 sm:grid-cols-[1fr_16rem_auto]"><input class="input" type="text" id="kn" maxlength="60" placeholder="Nama key, mis. Aplikasi Budi" aria-label="Nama key"><select class="input" id="ks" aria-label="Cakupan"><option value="*">Semua endpoint terkunci</option><option value="pick">Pilih endpoint tertentu</option></select><button class="btn btn-gold" id="kc">${icon('Plus', 'h-4 w-4')}Buat key</button></div>
     <div id="pick" hidden class="mt-3 max-h-48 overflow-auto rounded-2xl border-[2.5px] border-ink p-3">${lockedList.length ? lockedList.map((e) => `<label class="flex items-center gap-2 py-1 text-sm font-bold"><input type="checkbox" class="h-4 w-4 accent-[rgb(var(--gold2))]" value="${esc(e.key)}">${esc(e.name)}</label>`).join('') : '<p class="text-sm text-muted">Belum ada endpoint yang dikunci. Kunci dulu di tab Endpoint.</p>'}</div>
@@ -118,6 +118,7 @@ function render() {
   bind(); bindTheme(); refreshIcons();
   if (tab === 'snippet' && SN === null && !snBusy) loadSnippets();
   if (tab === 'users' && UL === null && !ulBusy) loadUsers();
+  if (tab === 'add' && AE.info === null && !AE.loadingInfo) loadAddInfo();
 }
 
 function bindTheme() { document.getElementById('th').onclick = () => { toggleTheme(); S && token ? render() : renderLogin(); }; }
@@ -157,6 +158,8 @@ function bind() {
     bindSnippet();
   } else if (tab === 'users') {
     bindUsers();
+  } else if (tab === 'add') {
+    bindAdd();
   } else {
     document.getElementById('ks').onchange = (e) => { document.getElementById('pick').hidden = e.target.value !== 'pick'; };
     document.getElementById('kc').onclick = () => {
@@ -297,6 +300,92 @@ async function loadUsers() {
   try { const d = await ulCall('admin-users'); UL = d.data || []; ulDefault = d.defaultLimit || 100; } catch (e) { UL = []; ulErr = e.message; }
   ulBusy = false;
   if (tab === 'users' && S) render();
+}
+
+/* =========================================================
+   TAB TAMBAH ENDPOINT — kode masuk ke repo GitHub, Vercel deploy otomatis
+   ========================================================= */
+const AE = { nama: '', kode: '', docs: '', timpa: false, mode: 'pr', busy: false, info: null, loadingInfo: false, res: null, err: '' };
+const AE_TPL_HANDLER = [
+  "import { ApiError, str } from './core.js';",
+  '',
+  '// Satu file boleh berisi banyak rute. Kuncinya = slug endpoint.',
+  'export const contohExt = {',
+  "  'contoh': async (q) => {",
+  "    const kata = str(q, 'q', { required: true, max: 100 });",
+  "    if (kata === 'error') throw new ApiError(400, 'Contoh pesan error.');",
+  "    return { source: 'Nama sumber', data: { hasil: kata } };",
+  '  },',
+  '};',
+].join('\n');
+const AE_TPL_DOCS = [
+  'export default {',
+  "  slug: 'contoh',",
+  "  name: 'Contoh Endpoint',",
+  "  description: 'Deskripsi singkat endpoint.',",
+  "  category: 'Tools',",
+  "  method: 'GET',",
+  "  endpoint: '/api/contoh',",
+  "  icon: 'Zap',",
+  "  parameters: [{ name: 'q', type: 'string', required: true, description: 'Kata kunci', example: 'halo' }],",
+  "  responseExample: { status: true, source: 'Nama sumber', data: { hasil: 'halo' } },",
+  "  responseFields: [{ name: 'data.hasil', type: 'string', description: 'Hasil' }],",
+  "  exampleRequest: 'https://api.yasamdev.web.id/api/contoh?q=halo',",
+  '};',
+].join('\n');
+
+async function loadAddInfo() {
+  AE.loadingInfo = true;
+  try { AE.info = await call('tambah-endpoint/status'); } catch (e) { AE.info = { siap: false, error: e.message }; }
+  AE.loadingInfo = false;
+  if (tab === 'add' && S) render();
+}
+
+function addTab() {
+  const i = AE.info;
+  const status = i === null ? '<span class="badge">Memeriksa…</span>'
+    : i.siap ? `<span class="badge" style="background:rgb(var(--green))">Siap · ${esc(i.repo)} · ${esc(i.cabang)}</span>`
+      : `<span class="badge" style="background:rgb(var(--red));color:#fff">Belum siap</span>`;
+  const warn = i && !i.siap ? `<div class="card mb-4 flex items-start gap-3 p-4" style="background:rgb(var(--yellow));color:rgb(var(--on-light))">${icon('TriangleAlert', 'mt-0.5 h-5 w-5 shrink-0')}<p class="text-sm font-bold">${i.error ? esc(i.error) : 'Env <code class="font-mono">GITHUB_PUBLISH_TOKEN</code> belum diatur di Vercel. Buat fine-grained token GitHub untuk repo ini (Contents: read &amp; write, Pull requests: read &amp; write), isi sebagai env, lalu deploy ulang.'}</p></div>` : '';
+  const r = AE.res;
+  const result = r ? `<div class="card mt-4 p-4" style="background:rgb(var(--green));color:rgb(var(--on-light))"><b class="text-sm">${r.mode === 'pr' ? 'Pull Request dibuat' : 'Commit masuk ke cabang utama'}</b>
+    <p class="mt-1 text-xs leading-5">Slug: <code class="font-mono">${esc(r.slugs.join(', '))}</code>${r.sintaks_dicek ? ' · sintaks lolos pemeriksaan' : ' · sintaks tidak sempat diperiksa di server'}<br>${esc(r.file.handler)} · ${esc(r.file.docs)} · ${esc(r.file.registrasi)}</p>
+    ${r.pr ? `<a class="btn btn-gold btn-sm mt-3 !inline-flex" href="${esc(r.pr)}" target="_blank" rel="noopener">${icon('ExternalLink', 'h-4 w-4')}Buka Pull Request</a><p class="mt-2 text-xs">Merge PR itu agar endpoint aktif. Vercel membuat preview-nya otomatis.</p>` : '<p class="mt-2 text-xs">Vercel sedang deploy otomatis (sekitar 1–2 menit). Setelah itu endpoint aktif dan docs-nya muncul.</p>'}</div>` : '';
+  return `${warn}<section class="card p-5"><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-display text-lg">Tambah endpoint</h2>${status}</div>
+    <p class="mt-1 text-xs leading-5 text-muted">Isi dua kode dan nama file. Server menaruh <b>input 1</b> di <code class="font-mono">api/_ext/NAMA.js</code> dan mendaftarkannya otomatis di <code class="font-mono">handler.js</code> (bagian AUTO-EXT), lalu menaruh <b>input 2</b> di <code class="font-mono">src/apis/endpoints/NAMA.js</code> (halaman dokumentasi). Modul yang gagal dimuat tidak menjatuhkan endpoint lain.</p>
+    <div class="mt-4 grid gap-3">
+      <label class="block text-xs font-extrabold">Nama file<input class="input mt-1" id="ae-n" maxlength="42" placeholder="mis. TikTok atau TikTok.js" value="${esc(AE.nama)}" autocomplete="off" spellcheck="false"></label>
+      <label class="block text-xs font-extrabold">Input 1 — kode endpoint (handler)<textarea class="input mt-1 font-mono text-xs" id="ae-k" rows="14" spellcheck="false" placeholder="export const namaExt = { 'slug': async (q) => ({ source, data }) };">${esc(AE.kode)}</textarea></label>
+      <label class="block text-xs font-extrabold">Input 2 — kode pemanggil / dokumentasi (TikTok.js)<textarea class="input mt-1 font-mono text-xs" id="ae-d" rows="14" spellcheck="false" placeholder="export default { slug, name, description, category, method, endpoint, parameters, ... };">${esc(AE.docs)}</textarea></label>
+      <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        <label class="block text-xs font-extrabold">Cara menerbitkan<select class="input mt-1" id="ae-m"><option value="pr" ${AE.mode === 'pr' ? 'selected' : ''}>Buat Pull Request dulu (aman, ada preview Vercel)</option><option value="main" ${AE.mode === 'main' ? 'selected' : ''}>Langsung ke cabang utama (otomatis deploy)</option></select></label>
+        <label class="flex items-center gap-2 pb-2 text-sm font-bold"><input type="checkbox" id="ae-o" class="h-4 w-4 accent-[rgb(var(--gold2))]" ${AE.timpa ? 'checked' : ''}>Timpa jika sudah ada</label></div>
+      <div class="flex flex-wrap gap-2"><button class="btn btn-gold" id="ae-go" ${AE.busy ? 'disabled' : ''}>${icon('Rocket', 'h-4 w-4')}${AE.busy ? 'Mengirim…' : 'Tambahkan endpoint'}</button><button class="btn btn-ghost" id="ae-ex" type="button">${icon('FileCode', 'h-4 w-4')}Isi contoh</button></div>
+      ${AE.err ? `<p class="text-sm font-bold text-red">${esc(AE.err)}</p>` : ''}
+    </div>${result}</section>
+    <p class="mt-3 text-xs leading-5 text-muted">Kode ini berjalan di server produksi dengan akses ke environment dan database, jadi hanya tempel kode yang Anda percaya. Mode "Langsung ke cabang utama" tidak lewat tinjauan; kalau ragu pakai Pull Request. Slug yang sudah dipakai endpoint lain ditolak kecuali "Timpa" dicentang.</p>`;
+}
+
+function bindAdd() {
+  const $ = (id) => document.getElementById(id);
+  $('ae-n').oninput = (e) => { AE.nama = e.target.value; };
+  $('ae-k').oninput = (e) => { AE.kode = e.target.value; };
+  $('ae-d').oninput = (e) => { AE.docs = e.target.value; };
+  $('ae-m').onchange = (e) => { AE.mode = e.target.value; };
+  $('ae-o').onchange = (e) => { AE.timpa = e.target.checked; };
+  $('ae-ex').onclick = () => {
+    if ((AE.kode.trim() || AE.docs.trim()) && !confirm('Ganti isi kedua kotak dengan contoh?')) return;
+    AE.kode = AE_TPL_HANDLER; AE.docs = AE_TPL_DOCS; if (!AE.nama) AE.nama = 'Contoh'; render();
+  };
+  $('ae-go').onclick = async () => {
+    if (!AE.nama.trim() || !AE.kode.trim() || !AE.docs.trim()) { AE.err = 'Nama file, input 1, dan input 2 wajib diisi.'; AE.res = null; render(); return; }
+    if (AE.mode === 'main' && !confirm('Kode akan langsung masuk ke cabang utama dan dideploy ke produksi tanpa tinjauan. Lanjutkan?')) return;
+    AE.busy = true; AE.err = ''; AE.res = null; render();
+    try {
+      AE.res = await call('tambah-endpoint', { nama: AE.nama, kode: AE.kode, docs: AE.docs, mode: AE.mode, timpa: AE.timpa, existing: LIST.map((e) => e.key) });
+    } catch (e) { AE.err = e.message; }
+    AE.busy = false; render();
+  };
 }
 
 function usersTab() {
