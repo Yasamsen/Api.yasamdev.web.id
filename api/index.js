@@ -5820,6 +5820,431 @@ async function handleInstagram(req, res) {
     });
   }
 }
+//tviral
+async function handleTemplateViral(req, res) {
+  const TV_ORIGIN = "https://templateviral.web.id";
+  const TV_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "id-ID,id;q=0.9,en;q=0.8"
+  };
+
+  const tvFetch = async (url) => {
+    const parsed = new URL(url);
+
+    // Batasi host agar endpoint tidak menjadi proxy URL sembarangan.
+    const allowedHosts = [
+      "templateviral.web.id",
+      "www.templateviral.web.id"
+    ];
+
+    if (!allowedHosts.includes(parsed.hostname)) {
+      throw new Error("Host sumber tidak diizinkan");
+    }
+
+    const response = await fetch(url, {
+      headers: TV_HEADERS,
+      signal: AbortSignal.timeout(20000),
+      redirect: "follow"
+    });
+
+    if (!response.ok) {
+      throw new Error(`Sumber mengembalikan HTTP ${response.status}`);
+    }
+
+    return response.text();
+  };
+
+  const tvParseSitemap = (xml) => {
+    const entries = [];
+    const regex = /<url>([\s\S]*?)<\/url>/gi;
+    let match;
+
+    while ((match = regex.exec(xml))) {
+      const loc = match[1].match(/<loc>([\s\S]*?)<\/loc>/i);
+      const lastmod = match[1].match(/<lastmod>([\s\S]*?)<\/lastmod>/i);
+
+      if (loc) {
+        entries.push({
+          url: loc[1].trim(),
+          lastmod: lastmod ? lastmod[1].trim() : null
+        });
+      }
+    }
+
+    return entries;
+  };
+
+  const tvExtractTemplate = (html, url) => {
+    const getMatch = (regex) => {
+      const match = html.match(regex);
+      return match ? match[1].trim() : null;
+    };
+
+    const decodeHtml = (value) => {
+      return String(value || "")
+        .replace(/&amp;/g, "&")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">");
+    };
+
+    const title = getMatch(/<h1[^>]*>([\s\S]*?)<\/h1>/i)
+      || getMatch(/<title[^>]*>([\s\S]*?)<\/title>/i);
+
+    const initial = getMatch(
+      /window\.__TV_INITIAL__\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/i
+    );
+
+    let data = {};
+
+    if (initial) {
+      try {
+        data = JSON.parse(initial);
+      } catch {}
+    }
+
+    const id = String(
+      data.id || url.match(/\/t\/(\d+)/)?.[1] || ""
+    );
+
+    const description = getMatch(
+      /<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i
+    );
+
+    const paragraphText = Array.from(
+      html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)
+    ).map((item) =>
+      decodeHtml(item[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
+    );
+
+    const textParagraph = paragraphText.find((item) =>
+      /^(Teks di template|Text in template)\s*:/i.test(item)
+    );
+
+    const songParagraph = paragraphText.find((item) =>
+      /^(Lagu|Songs?)\s*:/i.test(item)
+    );
+
+    const authorParagraph = paragraphText.find((item) =>
+      /^(Kreator|Creator)\s*:/i.test(item)
+    );
+
+    const related = Array.isArray(data.related)
+      ? data.related.map((item) => ({
+          id: String(item.id),
+          title: item.title || "",
+          app: item.app || null
+        }))
+      : [];
+
+    return {
+      id,
+      found: html.includes("tv-entry"),
+      title: data.title || title,
+      app: data.app || null,
+      ratio: data.ratio || null,
+      duration_s: data.duration_s ?? null,
+      slots: data.slots ?? null,
+      author: data.author || (
+        authorParagraph
+          ? authorParagraph.replace(/^(Kreator|Creator)\s*:\s*/i, "")
+          : null
+      ),
+      songs: data.songs || (
+        songParagraph
+          ? songParagraph.replace(/^(Lagu|Songs?)\s*:\s*/i, "").split("·").map(x => x.trim())
+          : []
+      ),
+      texts: textParagraph
+        ? textParagraph.replace(/^(Teks di template|Text in template)\s*:\s*/i, "").split("·").map(x => x.trim())
+        : [],
+      description: description ? decodeHtml(description) : null,
+      related,
+      url,
+      assets: {
+        cover_webp: `${TV_ORIGIN}/api/t/${id}/cover.webp`,
+        cover_jpeg: `${TV_ORIGIN}/api/t/${id}/cover`,
+        preview_mp4: `${TV_ORIGIN}/api/t/${id}/preview.mp4`
+      }
+    };
+  };
+
+  const tvGetTemplate = async (id, lang = "id") => {
+    if (!/^\d{1,9}$/.test(String(id))) {
+      throw new Error("ID template tidak valid");
+    }
+
+    const url = `${TV_ORIGIN}/${lang === "en" ? "" : "id/"}t/${id}`;
+    const html = await tvFetch(url);
+
+    return tvExtractTemplate(html, url);
+  };
+
+  try {
+    if (req.method !== "GET") {
+      return res.status(405).json({
+        status: false,
+        message: "Method tidak diizinkan"
+      });
+    }
+
+    const {
+      action = "info",
+      id,
+      query,
+      url,
+      lang = "id",
+      limit = "20"
+    } = req.query || {};
+
+    const selectedLang = lang === "en" ? "en" : "id";
+    const maxResults = Math.min(
+      100,
+      Math.max(1, parseInt(limit, 10) || 20)
+    );
+
+    let result;
+
+    switch (String(action).toLowerCase()) {
+      case "info": {
+        if (!id) {
+          return res.status(400).json({
+            status: false,
+            message: "Parameter id wajib diisi",
+            example: "/api/templateviral?action=info&id=532"
+          });
+        }
+
+        result = await tvGetTemplate(id, selectedLang);
+        break;
+      }
+
+      case "catalog":
+      case "search":
+      case "stats":
+      case "facets": {
+        if (action === "search" && !query) {
+          return res.status(400).json({
+            status: false,
+            message: "Parameter query wajib diisi",
+            example: "/api/templateviral?action=search&query=viral"
+          });
+        }
+
+        const sitemapUrl = `${TV_ORIGIN}/sitemap.xml`;
+        const sitemapXml = await tvFetch(sitemapUrl);
+        const entries = tvParseSitemap(sitemapXml);
+
+        const templateEntries = entries.filter((item) =>
+          /\/(?:id\/)?t\/\d+\/?$/.test(new URL(item.url).pathname)
+        );
+
+        const templates = templateEntries.map((item) => {
+          const templateId = item.url.match(/\/t\/(\d+)/)?.[1];
+
+          return {
+            id: templateId,
+            url: `${TV_ORIGIN}/${selectedLang === "id" ? "id/" : ""}t/${templateId}`,
+            lastmod: item.lastmod
+          };
+        });
+
+        if (action === "catalog") {
+          result = {
+            total: templates.length,
+            count: Math.min(templates.length, maxResults),
+            items: templates.slice(0, maxResults)
+          };
+        }
+
+        if (action === "search") {
+          const keyword = String(query).toLowerCase().trim();
+
+          // Sitemap hanya menyediakan URL dan tanggal, bukan judul.
+          // Pencarian judul memerlukan pengambilan halaman template.
+          const selected = templates.slice(0, maxResults);
+          const details = await Promise.all(
+            selected.map(async (item) => {
+              try {
+                return await tvGetTemplate(item.id, selectedLang);
+              } catch {
+                return null;
+              }
+            })
+          );
+
+          const matched = details.filter((item) =>
+            item && (
+              String(item.title || "").toLowerCase().includes(keyword) ||
+              String(item.author || "").toLowerCase().includes(keyword) ||
+              (item.songs || []).some(song =>
+                String(song).toLowerCase().includes(keyword)
+              )
+            )
+          );
+
+          result = {
+            query,
+            scanned: details.filter(Boolean).length,
+            count: matched.length,
+            items: matched
+          };
+        }
+
+        if (action === "stats") {
+          result = {
+            total_templates: templates.length,
+            total_urls: entries.length,
+            source: sitemapUrl
+          };
+        }
+
+        if (action === "facets") {
+          result = {
+            total_templates: templates.length,
+            categories: [
+              { name: "Alight Motion", url: `${TV_ORIGIN}/alight-motion` },
+              { name: "CapCut", url: `${TV_ORIGIN}/capcut` }
+            ]
+          };
+        }
+
+        break;
+      }
+
+      case "resolve": {
+        if (!url) {
+          return res.status(400).json({
+            status: false,
+            message: "Parameter url wajib diisi",
+            example: "/api/templateviral?action=resolve&url=https://templateviral.web.id/id/t/532"
+          });
+        }
+
+        let parsed;
+
+        try {
+          parsed = new URL(url);
+        } catch {
+          return res.status(400).json({
+            status: false,
+            message: "URL tidak valid"
+          });
+        }
+
+        if (!["templateviral.web.id", "www.templateviral.web.id"].includes(parsed.hostname)) {
+          return res.status(400).json({
+            status: false,
+            message: "URL harus berasal dari Template Viral"
+          });
+        }
+
+        const templateId = parsed.pathname.match(/\/t\/(\d+)/)?.[1];
+
+        if (templateId) {
+          result = {
+            input: url,
+            kind: "template",
+            templateviral: await tvGetTemplate(templateId, selectedLang)
+          };
+        } else {
+          const html = await tvFetch(parsed.toString());
+          const ids = [...html.matchAll(/href=["'](?:\/id)?\/t\/(\d+)["']/gi)]
+            .map((item) => item[1]);
+
+          result = {
+            input: url,
+            kind: "listing",
+            count: ids.length,
+            ids: [...new Set(ids)]
+          };
+        }
+
+        break;
+      }
+
+      case "render": {
+        if (!id) {
+          return res.status(400).json({
+            status: false,
+            message: "Parameter id wajib diisi",
+            example: "/api/templateviral?action=render&id=532"
+          });
+        }
+
+        const template = await tvGetTemplate(id, selectedLang);
+
+        const assets = template.assets;
+        const checkAsset = async (assetUrl) => {
+          const response = await fetch(assetUrl, {
+            method: "HEAD",
+            signal: AbortSignal.timeout(15000)
+          });
+
+          return {
+            available: response.ok,
+            status: response.status,
+            content_type: response.headers.get("content-type"),
+            size: Number(response.headers.get("content-length")) || null
+          };
+        };
+
+        const [cover, preview] = await Promise.all([
+          checkAsset(assets.cover_webp),
+          checkAsset(assets.preview_mp4)
+        ]);
+
+        result = {
+          ...template,
+          media: {
+            cover: {
+              url: assets.cover_webp,
+              ...cover
+            },
+            preview: {
+              url: assets.preview_mp4,
+              ...preview
+            }
+          }
+        };
+
+        break;
+      }
+
+      default:
+        return res.status(400).json({
+          status: false,
+          message: "Action tidak dikenal",
+          available_actions: [
+            "info",
+            "catalog",
+            "search",
+            "resolve",
+            "render",
+            "facets",
+            "stats"
+          ]
+        });
+    }
+
+    return res.status(200).json({
+      status: true,
+      source: "Template Viral",
+      data: result
+    });
+
+  } catch (error) {
+    console.error("[TemplateViral]", error);
+
+    return res.status(500).json({
+      status: false,
+      message: "Gagal mengambil data Template Viral",
+      error: error.message
+    });
+  }
+}
 // ============================================================
 // FACEBOOK DOWNLOADER
 // ============================================================
@@ -15998,6 +16423,8 @@ case "video-to-prompt":
   return handleImageToSvg(req, res);
   case "svg-to-xml":
   return handleSvgToXml(req, res);
+  case "templateviral":
+  return handleTemplateViral(req, res);
   case "to-gif":
   case "gif-to-mp4":
   case "video-to-audio":
