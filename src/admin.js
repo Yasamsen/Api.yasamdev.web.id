@@ -307,30 +307,38 @@ async function loadUsers() {
    ========================================================= */
 const AE = { nama: '', kode: '', docs: '', timpa: false, mode: 'pr', busy: false, info: null, loadingInfo: false, res: null, err: '' };
 const AE_TPL_HANDLER = [
-  "import { ApiError, str } from './core.js';",
+  '// Input 1: fungsi handler + baris case. Tanpa export. Beri prefix unik pada fungsi bantu.',
+  'async function handleContoh(req, res) {',
+  '  try {',
+  '    const kata = String(req.query?.q || "").trim();',
+  '    if (!kata) {',
+  '      return res.status(400).json({',
+  '        status: false,',
+  '        message: "Parameter q wajib diisi.",',
+  '        error: \'example: "/api/contoh?q=halo"\'',
+  '      });',
+  '    }',
+  '    return res.status(200).json({ status: true, source: "Nama sumber", data: { hasil: kata } });',
+  '  } catch (error) {',
+  '    return res.status(500).json({ status: false, message: "Gagal memproses permintaan.", error: error.message });',
+  '  }',
+  '}',
   '',
-  '// Satu file boleh berisi banyak rute. Kuncinya = slug endpoint.',
-  'export const contohExt = {',
-  "  'contoh': async (q) => {",
-  "    const kata = str(q, 'q', { required: true, max: 100 });",
-  "    if (kata === 'error') throw new ApiError(400, 'Contoh pesan error.');",
-  "    return { source: 'Nama sumber', data: { hasil: kata } };",
-  '  },',
-  '};',
+  'case "contoh": return handleContoh(req, res);',
 ].join('\n');
 const AE_TPL_DOCS = [
   'export default {',
-  "  slug: 'contoh',",
-  "  name: 'Contoh Endpoint',",
-  "  description: 'Deskripsi singkat endpoint.',",
-  "  category: 'Tools',",
-  "  method: 'GET',",
-  "  endpoint: '/api/contoh',",
-  "  icon: 'Zap',",
-  "  parameters: [{ name: 'q', type: 'string', required: true, description: 'Kata kunci', example: 'halo' }],",
-  "  responseExample: { status: true, source: 'Nama sumber', data: { hasil: 'halo' } },",
-  "  responseFields: [{ name: 'data.hasil', type: 'string', description: 'Hasil' }],",
-  "  exampleRequest: 'https://api.yasamdev.web.id/api/contoh?q=halo',",
+  '  slug: "contoh",',
+  '  name: "Contoh Endpoint",',
+  '  description: "Deskripsi singkat endpoint.",',
+  '  category: "Tools",',
+  '  method: "GET",',
+  '  endpoint: "/api/contoh",',
+  '  icon: "Zap",',
+  '  parameters: [{ name: "q", type: "string", required: true, description: "Kata kunci", example: "halo" }],',
+  '  responseExample: { status: true, source: "Nama sumber", data: { hasil: "halo" } },',
+  '  responseFields: [{ name: "data.hasil", type: "string", description: "Hasil" }],',
+  '  exampleRequest: "https://api.yasamdev.web.id/api/contoh?q=halo"',
   '};',
 ].join('\n');
 
@@ -349,13 +357,13 @@ function addTab() {
   const warn = i && !i.siap ? `<div class="card mb-4 flex items-start gap-3 p-4" style="background:rgb(var(--yellow));color:rgb(var(--on-light))">${icon('TriangleAlert', 'mt-0.5 h-5 w-5 shrink-0')}<p class="text-sm font-bold">${i.error ? esc(i.error) : 'Env <code class="font-mono">GITHUB_PUBLISH_TOKEN</code> belum diatur di Vercel. Buat fine-grained token GitHub untuk repo ini (Contents: read &amp; write, Pull requests: read &amp; write), isi sebagai env, lalu deploy ulang.'}</p></div>` : '';
   const r = AE.res;
   const result = r ? `<div class="card mt-4 p-4" style="background:rgb(var(--green));color:rgb(var(--on-light))"><b class="text-sm">${r.mode === 'pr' ? 'Pull Request dibuat' : 'Commit masuk ke cabang utama'}</b>
-    <p class="mt-1 text-xs leading-5">Slug: <code class="font-mono">${esc(r.slugs.join(', '))}</code>${r.sintaks_dicek ? ' · sintaks lolos pemeriksaan' : ' · sintaks tidak sempat diperiksa di server'}<br>${esc(r.file.handler)} · ${esc(r.file.docs)} · ${esc(r.file.registrasi)}</p>
+    <p class="mt-1 text-xs leading-5">Slug: <code class="font-mono">${esc(r.slugs.join(', '))}</code>${r.sintaks_dicek ? ' · sintaks lolos pemeriksaan' : ' · sintaks tidak sempat diperiksa di server'}<br>${esc(r.file.index)} · ${esc(r.file.docs)}${r.import_baru ? ` · ${r.import_baru} import baru` : ''}</p>
     ${r.pr ? `<a class="btn btn-gold btn-sm mt-3 !inline-flex" href="${esc(r.pr)}" target="_blank" rel="noopener">${icon('ExternalLink', 'h-4 w-4')}Buka Pull Request</a><p class="mt-2 text-xs">Merge PR itu agar endpoint aktif. Vercel membuat preview-nya otomatis.</p>` : '<p class="mt-2 text-xs">Vercel sedang deploy otomatis (sekitar 1–2 menit). Setelah itu endpoint aktif dan docs-nya muncul.</p>'}</div>` : '';
   return `${warn}<section class="card p-5"><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-display text-lg">Tambah endpoint</h2>${status}</div>
-    <p class="mt-1 text-xs leading-5 text-muted">Isi dua kode dan nama file. Server menaruh <b>input 1</b> di <code class="font-mono">api/_ext/NAMA.js</code> dan mendaftarkannya otomatis di <code class="font-mono">handler.js</code> (bagian AUTO-EXT), lalu menaruh <b>input 2</b> di <code class="font-mono">src/apis/endpoints/NAMA.js</code> (halaman dokumentasi). Modul yang gagal dimuat tidak menjatuhkan endpoint lain.</p>
+    <p class="mt-1 text-xs leading-5 text-muted">Isi nama file dan dua kode. <b>Input 1</b> (fungsi <code class="font-mono">async function handleNamaEndpoint(req, res)</code> + baris <code class="font-mono">case "slug": return handleNamaEndpoint(req, res);</code>) disisipkan otomatis ke <code class="font-mono">api/index.js</code>: fungsi di bagian handler, baris case di dalam <code class="font-mono">switch (routeKey)</code>, dan baris <code class="font-mono">import ...</code> bila ada. <b>Input 2</b> (<code class="font-mono">export default { slug, name, ... }</code>) disimpan di <code class="font-mono">src/apis/endpoints/NAMA.js</code>. Baris case boleh dikosongkan bila hanya ada satu fungsi dan satu slug.</p>
     <div class="mt-4 grid gap-3">
       <label class="block text-xs font-extrabold">Nama file<input class="input mt-1" id="ae-n" maxlength="42" placeholder="mis. TikTok atau TikTok.js" value="${esc(AE.nama)}" autocomplete="off" spellcheck="false"></label>
-      <label class="block text-xs font-extrabold">Input 1 — kode endpoint (handler)<textarea class="input mt-1 font-mono text-xs" id="ae-k" rows="14" spellcheck="false" placeholder="export const namaExt = { 'slug': async (q) => ({ source, data }) };">${esc(AE.kode)}</textarea></label>
+      <label class="block text-xs font-extrabold">Input 1 — kode endpoint (fungsi handler + baris case)<textarea class="input mt-1 font-mono text-xs" id="ae-k" rows="14" spellcheck="false" placeholder="async function handleNamaEndpoint(req, res) { ... }&#10;case &quot;nama-endpoint&quot;: return handleNamaEndpoint(req, res);">${esc(AE.kode)}</textarea></label>
       <label class="block text-xs font-extrabold">Input 2 — kode pemanggil / dokumentasi (TikTok.js)<textarea class="input mt-1 font-mono text-xs" id="ae-d" rows="14" spellcheck="false" placeholder="export default { slug, name, description, category, method, endpoint, parameters, ... };">${esc(AE.docs)}</textarea></label>
       <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <label class="block text-xs font-extrabold">Cara menerbitkan<select class="input mt-1" id="ae-m"><option value="pr" ${AE.mode === 'pr' ? 'selected' : ''}>Buat Pull Request dulu (aman, ada preview Vercel)</option><option value="main" ${AE.mode === 'main' ? 'selected' : ''}>Langsung ke cabang utama (otomatis deploy)</option></select></label>
@@ -363,7 +371,7 @@ function addTab() {
       <div class="flex flex-wrap gap-2"><button class="btn btn-gold" id="ae-go" ${AE.busy ? 'disabled' : ''}>${icon('Rocket', 'h-4 w-4')}${AE.busy ? 'Mengirim…' : 'Tambahkan endpoint'}</button><button class="btn btn-ghost" id="ae-ex" type="button">${icon('FileCode', 'h-4 w-4')}Isi contoh</button></div>
       ${AE.err ? `<p class="text-sm font-bold text-red">${esc(AE.err)}</p>` : ''}
     </div>${result}</section>
-    <p class="mt-3 text-xs leading-5 text-muted">Kode ini berjalan di server produksi dengan akses ke environment dan database, jadi hanya tempel kode yang Anda percaya. Mode "Langsung ke cabang utama" tidak lewat tinjauan; kalau ragu pakai Pull Request. Slug yang sudah dipakai endpoint lain ditolak kecuali "Timpa" dicentang.</p>`;
+    <p class="mt-3 text-xs leading-5 text-muted">Kode ini berjalan di server produksi dengan akses ke environment dan database, jadi hanya tempel kode yang Anda percaya. Sintaks index.js hasil gabungan diperiksa sebelum dikirim, tetapi kesalahan saat dijalankan (mis. variabel tak terdefinisi) tidak terdeteksi: pakai Pull Request dan cek preview Vercel dulu. Nama fungsi atau slug yang sudah dipakai ditolak kecuali "Timpa" dicentang. Paket npm baru tidak dipasang otomatis; tambahkan sendiri ke package.json.</p>`;
 }
 
 function bindAdd() {

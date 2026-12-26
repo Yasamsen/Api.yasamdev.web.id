@@ -25,6 +25,7 @@ import { svgToAlightXml } from "./_svg-to-am.js";
 import { EXT_ROUTES, handleExt } from "./_ext/handler.js";
 import { publishEndpoint, publishStatus } from "./_ext/publish.js";
 import { installTranslate } from "./_translate.js";
+// AUTO-IMPORT-INSERT (panel admin "Tambah endpoint" menyisipkan import baru tepat di atas baris ini; jangan hapus)
 // Semua endpoint digabung ke 1 file supaya hanya dihitung 1 Serverless
 // Function oleh Vercel (Hobby plan cuma boleh maksimal 12 function).
 // Body parser dimatikan secara global karena nano-banana butuh raw stream
@@ -16257,6 +16258,8 @@ async function handleCekLimit(req, res) {
   }
 }
 
+// AUTO-HANDLERS-INSERT (panel admin menyisipkan fungsi handler baru tepat di atas baris ini; jangan hapus)
+
 export default async function handler(req, res) {
   const routeKey = getRouteKey(req);
 
@@ -16284,6 +16287,7 @@ export default async function handler(req, res) {
   if (EXT_ROUTES.has(routeKey)) return handleExt(req, res, routeKey);
 
   switch (routeKey) {
+    // AUTO-CASE-INSERT (panel admin menyisipkan baris case baru di sini; jangan hapus)
     case "to-anime":
       return handleToAnime(req, res);
     case "album-search":
