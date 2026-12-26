@@ -1,23 +1,30 @@
 # Tambah endpoint dari panel admin
 
-Tab **Tambah endpoint** di `/admin` memasukkan endpoint baru tanpa membuka editor. Isi **nama file** dan dua kode; server menulisnya ke repo GitHub, lalu Vercel deploy otomatis. (Filesystem Vercel read-only, jadi perubahan harus lewat commit.)
+Tab **Tambah endpoint** di `/admin` memasukkan endpoint baru tanpa membuka editor. Isi **nama file** dan dua kode; server menyisipkannya ke `api/index.js` dan membuat file docs, lewat commit ke GitHub. Vercel lalu deploy otomatis. (Filesystem Vercel read-only, jadi perubahan harus lewat commit.)
 
-| Input | Ditaruh di | Isi |
+| Input | Masuk ke | Isi |
 |---|---|---|
-| Nama file, mis. `TikTok` atau `TikTok.js` | — | dipakai untuk kedua file |
-| 1. Kode endpoint | `api/_ext/NAMA.js` | `export const namaExt = { 'slug': async (q) => ({ source, data }) }` |
-| 2. Kode pemanggil / docs | `src/apis/endpoints/NAMA.js` | `export default { slug, name, description, category, method, endpoint, parameters, ... }` |
+| Nama file, mis. `TikTok` atau `TikTok.js` | — | nama file docs; juga label blok di `index.js` |
+| 1. Kode endpoint | `api/index.js` | `async function handleNamaEndpoint(req, res) { ... }` + `case "slug": return handleNamaEndpoint(req, res);` |
+| 2. Kode docs | `src/apis/endpoints/NAMA.js` | `export default { slug, name, description, category, method, endpoint, icon, parameters, responseExample, responseFields, exampleRequest }` |
 
-Registrasi otomatis: server menyisipkan satu baris di `api/_ext/handler.js` tepat di atas penanda `// AUTO-ENTRY` (jangan hapus penanda itu):
+## Format input 1
+- ESM. Tanpa `export` dan tanpa `require()` / `module.exports`.
+- Baris `import ... from "paket"` (satu baris) disisipkan otomatis di bagian import `index.js`.
+- Minimal satu fungsi bernama `handle...`. Beri prefix unik pada fungsi bantu (mis. `tiktokFetch`) supaya tidak bentrok dengan fungsi lain.
+- Baris `case "slug": return handleX(req, res);` ditulis di dalam kode. Kalau hanya ada satu fungsi `handle*` dan satu slug di docs, baris case dibuat otomatis.
+- Respons: sukses `{ status: true, source, data }`, gagal `{ status: false, message, error }`.
+- Paket npm baru **tidak** terpasang otomatis; tambahkan sendiri ke `package.json`.
 
-```js
-['NAMA', () => import('./NAMA.js'), 'namaExt'],
-```
+## Penanda di `api/index.js` (jangan dihapus)
+- `// AUTO-IMPORT-INSERT` — import baru disisipkan tepat di atasnya.
+- `// AUTO-HANDLERS-INSERT` — fungsi handler disisipkan tepat di atasnya.
+- `// AUTO-CASE-INSERT` — baris case disisipkan tepat di bawahnya (di awal `switch (routeKey)`), sehingga slug baru menang atas yang lama.
 
-Setiap modul dimuat dengan `try/catch`, jadi modul yang rusak hanya dilewati (tercatat di log) dan tidak menjatuhkan endpoint lain. Rute dari modul ini dipasang paling akhir, sehingga slug yang sama **menggantikan** rute bawaan (itu cara `tiktok.js` bekerja).
+Setiap tambahan dibungkus `// >>> AUTO-ENDPOINT:NAMA` … `// <<< AUTO-ENDPOINT:NAMA` (dan `AUTO-CASE:NAMA`), jadi mudah dicari dan diganti lewat opsi **Timpa**.
 
 ## Setup (sekali)
-1. Buat **fine-grained personal access token** di GitHub, khusus repo ini: *Contents: Read and write* dan *Pull requests: Read and write*.
+1. Buat **fine-grained personal access token** GitHub, khusus repo ini: *Contents: Read and write* dan *Pull requests: Read and write*.
 2. Simpan di Vercel sebagai env `GITHUB_PUBLISH_TOKEN` (Production), lalu deploy ulang. Opsional: `GITHUB_REPO` (default `Yasamsen/Api.yasamdev.web.id`) dan `GITHUB_BASE_BRANCH` (default `main`).
 
 ## Cara menerbitkan
@@ -25,7 +32,12 @@ Setiap modul dimuat dengan `try/catch`, jadi modul yang rusak hanya dilewati (te
 - **Langsung ke cabang utama**: commit langsung dan deploy otomatis, tanpa tinjauan.
 
 ## Pemeriksaan otomatis
-Sintaks kedua kode dicek (`node --check`) sebelum menyentuh GitHub; nama file valid dan bukan file inti; file/slug yang sudah ada ditolak kecuali **Timpa** dicentang; nama yang hanya beda huruf besar/kecil dari file lama (mis. `TikTok` vs `tiktok`) ditolak supaya tidak jadi file ganda.
+- Sintaks docs dicek, dan **seluruh `index.js` hasil gabungan** dicek dengan `node --check` (termasuk deklarasi ganda) sebelum menulis ke GitHub.
+- Nama file valid dan bukan file inti. Docs yang sudah ada ditolak kecuali **Timpa**; nama beda huruf besar/kecil dari file lama (`TikTok` vs `tiktok`) ditolak.
+- Nama fungsi atau slug yang bentrok ditolak (dengan saran prefix). Case yang memanggil fungsi yang tidak ada ditolak.
+- Kalau `index.js` berubah saat penulisan, muncul pesan "coba lagi".
+
+**Yang tidak terdeteksi:** error saat berjalan (mis. variabel salah ketik di dalam fungsi). Karena itu mode Pull Request dengan preview Vercel lebih aman.
 
 ## Keamanan
-Kode yang ditempel berjalan di server produksi dengan akses ke environment dan database. Fitur ini hanya bisa dipakai setelah login admin; tetap jaga `ADMIN_PASSWORD` dan token GitHub, dan tempel hanya kode yang dipercaya.
+Kode yang ditempel berjalan di server produksi dengan akses ke environment dan database, dan ia masuk ke satu file yang melayani semua endpoint. Fitur ini hanya bisa dipakai setelah login admin; jaga `ADMIN_PASSWORD` dan token GitHub, dan tempel hanya kode yang dipercaya.

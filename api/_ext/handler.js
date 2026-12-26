@@ -8,26 +8,7 @@ import { local } from './local.js';
 import { more } from './more.js';
 import { tiktokExt } from './tiktok.js';
 
-// --- AUTO-EXT: modul yang ditambahkan lewat panel admin ("Tambah endpoint") ---
-// Format entri: [nama file, () => import('./nama.js'), nama export atau 'default'].
-// Dimuat satu per satu dengan try/catch, jadi modul yang rusak tidak menjatuhkan endpoint lain.
-// Jangan hapus baris "AUTO-ENTRY": panel admin menyisipkan entri baru tepat di atasnya.
-const AUTO_LOADERS = [
-  // AUTO-ENTRY
-];
-const AUTO = {};
-for (const [file, load, exp] of AUTO_LOADERS) {
-  try {
-    const m = await load();
-    const routes = exp === 'default' ? m.default : m[exp];
-    if (routes && typeof routes === 'object') Object.assign(AUTO, routes);
-    else console.error(`ext ${file}: export "${exp}" tidak ditemukan`);
-  } catch (e) {
-    console.error(`ext ${file} gagal dimuat:`, e?.message);
-  }
-}
-// AUTO dipasang paling akhir: rute dengan slug sama menggantikan rute bawaan.
-const HANDLERS = { ...remote, ...local, ...more, ...tiktokExt, ...AUTO };
+const HANDLERS = { ...remote, ...local, ...more, ...tiktokExt };
 export const EXT_ROUTES = new Set(Object.keys(HANDLERS));
 
 // Lama cache hasil (detik). Endpoint acak sengaja tidak di-cache.
