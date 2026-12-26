@@ -16258,6 +16258,118 @@ async function handleCekLimit(req, res) {
   }
 }
 
+// >>> AUTO-ENDPOINT:googleimage
+async function handleGoogleImage(req, res) {
+  try {
+    if (req.method !== "GET") {
+      return res.status(405).json({
+        status: false,
+        message: "Method harus GET"
+      });
+    }
+
+    const query = String(req.query.query || "").trim();
+    const lang = String(req.query.lang || "id").trim();
+
+    if (!query) {
+      return res.status(400).json({
+        status: false,
+        message: "Parameter query wajib diisi"
+      });
+    }
+
+    const searchUrl = new URL("https://www.google.com/search");
+    searchUrl.searchParams.set("tbm", "isch");
+    searchUrl.searchParams.set("q", query);
+    searchUrl.searchParams.set("hl", lang);
+
+    const response = await fetch(searchUrl.toString(), {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": `${lang},en;q=0.8`
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error(`Google mengembalikan HTTP ${response.status}`);
+    }
+
+    let html = await response.text();
+
+    // Normalisasi URL yang di-escape oleh Google
+    html = html
+      .replace(/\\u003d/g, "=")
+      .replace(/\\u0026/g, "&")
+      .replace(/\\u003a/g, ":")
+      .replace(/\\u002f/g, "/")
+      .replace(/\\\//g, "/")
+      .replace(/&amp;/g, "&");
+
+    const matches = html.match(/https?:\/\/[^"'<>\\\s]+/g) || [];
+    const imageUrls = [...new Set(
+      matches
+        .map(url => {
+          try {
+            return decodeURIComponent(url.replace(/\\u0026/g, "&"));
+          } catch {
+            return url;
+          }
+        })
+        .filter(url => {
+          try {
+            const parsed = new URL(url);
+            const host = parsed.hostname.toLowerCase();
+
+            return (
+              ["http:", "https:"].includes(parsed.protocol) &&
+              !host.endsWith("google.com") &&
+              !host.endsWith("google.co.id") &&
+              !host.includes("googleadservices") &&
+              !host.includes("g.doubleclick.net") &&
+              !host.includes("accounts.google")
+            );
+          } catch {
+            return false;
+          }
+        })
+    )];
+
+    if (!imageUrls.length) {
+      return res.status(404).json({
+        status: false,
+        message: "Gambar tidak ditemukan atau format hasil Google berubah"
+      });
+    }
+
+    // Acak hasil pencarian dan ambil maksimal 2 URL
+    for (let i = imageUrls.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [imageUrls[i], imageUrls[j]] = [imageUrls[j], imageUrls[i]];
+    }
+
+    const results = imageUrls.slice(0, 2).map((url, index) => ({
+      number: index + 1,
+      image: url
+    }));
+
+    return res.status(200).json({
+      status: true,
+      source: "Google Images",
+      query,
+      total: results.length,
+      results
+    });
+  } catch (error) {
+    return res.status(500).json({
+      status: false,
+      message: "Gagal mengambil gambar dari Google",
+      error: error.message
+    });
+  }
+}
+// <<< AUTO-ENDPOINT:googleimage
+
 // AUTO-HANDLERS-INSERT (panel admin menyisipkan fungsi handler baru tepat di atas baris ini; jangan hapus)
 
 export default async function handler(req, res) {
@@ -16288,6 +16400,10 @@ export default async function handler(req, res) {
 
   switch (routeKey) {
     // AUTO-CASE-INSERT (panel admin menyisipkan baris case baru di sini; jangan hapus)
+    // >>> AUTO-CASE:googleimage
+    case "googleimage":
+      return handleGoogleImage(req, res);
+    // <<< AUTO-CASE:googleimage
     case "to-anime":
       return handleToAnime(req, res);
     case "album-search":
