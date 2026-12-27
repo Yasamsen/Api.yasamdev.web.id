@@ -15273,7 +15273,7 @@ async function handleAdmin(req, res, routeKey) {
       const existing = Array.isArray(b.existing) ? b.existing.slice(0, 1000).map(String) : [];
       const out = await publishEndpoint({
         nama: b.nama, kode: b.kode, docs: b.docs, mode: b.mode === "main" ? "main" : "pr", timpa: !!b.timpa,
-        conflicts: new Set([...EXT_ROUTES, ...existing]),
+        conflicts: new Set(existing), extSlugs: new Set(EXT_ROUTES),
       });
       return res.status(200).json({ status: true, ...out });
     } catch (e) {
@@ -16258,6 +16258,11 @@ async function handleCekLimit(req, res) {
   }
 }
 
+// Slug modul ext (api/_ext) yang sengaja digantikan oleh case baru di switch di bawah.
+// Diisi otomatis oleh panel admin "Tambah endpoint" saat menimpa endpoint ext.
+const AUTO_OVERRIDE_EXT = new Set([
+  // AUTO-OVERRIDE-INSERT (panel admin menambah slug di atas baris ini; jangan hapus)
+]);
 // AUTO-HANDLERS-INSERT (panel admin menyisipkan fungsi handler baru tepat di atas baris ini; jangan hapus)
 
 export default async function handler(req, res) {
@@ -16284,7 +16289,7 @@ export default async function handler(req, res) {
   await translateHook(req, res, routeKey); // terjemahan respons ke Indonesia bila diaktifkan di admin
 
   // endpoint tambahan (api/_ext): sudah melewati userGate + adminGate di atas, jadi kuota & kunci admin berlaku
-  if (EXT_ROUTES.has(routeKey)) return handleExt(req, res, routeKey);
+  if (EXT_ROUTES.has(routeKey) && !AUTO_OVERRIDE_EXT.has(routeKey)) return handleExt(req, res, routeKey);
 
   switch (routeKey) {
     // AUTO-CASE-INSERT (panel admin menyisipkan baris case baru di sini; jangan hapus)
