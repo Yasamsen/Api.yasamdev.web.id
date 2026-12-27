@@ -27,7 +27,7 @@ export function renderNavbar(path) {
     <div class="nav-bar">
       <div class="mx-auto flex h-[var(--nav-h)] max-w-7xl items-center justify-between gap-3 px-4 sm:px-8">
         <button data-nav="/" class="flex items-center gap-2.5" aria-label="SamApi home">
-          <span class="logo-mark">${icon('Zap', 'h-3.5 w-3.5 fill-current')}</span>
+          <span class="logo-mark"><img src="/favicon.png" alt="SamApi" /></span>
           <span class="font-display text-[21px] leading-none">Sam<span class="text-gold">Api</span></span>
         </button>
 
@@ -120,7 +120,7 @@ export function renderFooter() {
     <div class="mx-auto max-w-7xl px-4 pb-10 pt-14 sm:px-8">
       <div class="flex flex-col justify-between gap-12 md:flex-row">
         <div class="max-w-xs">
-          <button data-nav="/" class="mb-4 flex items-center gap-2.5"><span class="logo-mark">${icon('Zap', 'h-3.5 w-3.5 fill-current')}</span><span class="font-display text-2xl">Sam<span class="text-gold">Api</span></span></button>
+          <button data-nav="/" class="mb-4 flex items-center gap-2.5"><span class="logo-mark"><img src="/favicon.png" alt="SamApi" /></span><span class="font-display text-2xl">Sam<span class="text-gold">Api</span></span></button>
           <p class="text-sm leading-7 text-muted">Simple, powerful APIs for developers who build the future.</p>
           <div class="mt-5 flex items-center gap-1">${creatorLinks().map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener noreferrer" class="iconbtn" aria-label="${esc(l.label)}" title="${esc(l.label)}">${brandIcon(l.key, 'h-4 w-4')}</a>`).join('')}</div>
         </div>

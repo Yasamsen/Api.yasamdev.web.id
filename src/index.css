@@ -140,7 +140,7 @@ html.silent .tw { width: calc(var(--n) * 1ch) !important; }
 
 /* ============ NAV ============ */
 .nav-bar { max-width: 100%; background: rgb(var(--bg) / 0.94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: var(--bw) solid rgb(var(--ink)); }
-.logo-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: rgb(var(--gold2)); color: #fff; border: var(--bw) solid rgb(var(--ink)); box-shadow: 2px 2px 0 rgb(var(--shadow)); transition: transform 0.4s var(--pop); }
+.logo-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; overflow: hidden; border-radius: 11px; background: #040716; border: 1px solid rgb(var(--ink) / 0.18); box-shadow: 2px 2px 0 rgb(var(--shadow)); transition: transform 0.4s var(--pop); }\n.logo-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
 button:hover > .logo-mark { transform: rotate(-10deg) scale(1.08); }
 .navlink { position: relative; padding: 0.35rem 0.95rem; font-size: 0.875rem; font-weight: 700; border-radius: 999px; border: 2px solid transparent; color: rgb(var(--muted)); transition: background 0.25s, color 0.25s, border-color 0.25s; }
 .navlink:hover { color: rgb(var(--fg)); background: rgb(var(--fg) / 0.07); }
