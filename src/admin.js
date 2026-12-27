@@ -305,7 +305,7 @@ async function loadUsers() {
 /* =========================================================
    TAB TAMBAH ENDPOINT — kode masuk ke repo GitHub, Vercel deploy otomatis
    ========================================================= */
-const AE = { nama: '', kode: '', docs: '', timpa: false, mode: 'pr', busy: false, info: null, loadingInfo: false, res: null, err: '' };
+const AE = { nama: '', kode: '', docs: '', timpa: true, mode: 'pr', busy: false, info: null, loadingInfo: false, res: null, err: '' };
 const AE_TPL_HANDLER = [
   '// Input 1: fungsi handler + baris case. Tanpa export. Beri prefix unik pada fungsi bantu.',
   'async function handleContoh(req, res) {',
@@ -358,6 +358,8 @@ function addTab() {
   const r = AE.res;
   const result = r ? `<div class="card mt-4 p-4" style="background:rgb(var(--green));color:rgb(var(--on-light))"><b class="text-sm">${r.mode === 'pr' ? 'Pull Request dibuat' : 'Commit masuk ke cabang utama'}</b>
     <p class="mt-1 text-xs leading-5">Slug: <code class="font-mono">${esc(r.slugs.join(', '))}</code>${r.sintaks_dicek ? ' · sintaks lolos pemeriksaan' : ' · sintaks tidak sempat diperiksa di server'}<br>${esc(r.file.index)} · ${esc(r.file.docs)}${r.import_baru ? ` · ${r.import_baru} import baru` : ''}</p>
+    ${(r.ditimpa || []).length ? `<p class="mt-2 text-xs leading-5"><b>Ditimpa:</b> ${(r.ditimpa || []).map((d) => `${esc(d.jenis)} <code class="font-mono">${esc(d.nama)}</code>`).join(', ')}</p>` : ''}
+    ${(r.peringatan || []).map((w) => `<p class="mt-1 text-xs leading-5 text-amber-700">⚠ ${esc(w)}</p>`).join('')}
     ${r.pr ? `<a class="btn btn-gold btn-sm mt-3 !inline-flex" href="${esc(r.pr)}" target="_blank" rel="noopener">${icon('ExternalLink', 'h-4 w-4')}Buka Pull Request</a><p class="mt-2 text-xs">Merge PR itu agar endpoint aktif. Vercel membuat preview-nya otomatis.</p>` : '<p class="mt-2 text-xs">Vercel sedang deploy otomatis (sekitar 1–2 menit). Setelah itu endpoint aktif dan docs-nya muncul.</p>'}</div>` : '';
   return `${warn}<section class="card p-5"><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-display text-lg">Tambah endpoint</h2>${status}</div>
     <p class="mt-1 text-xs leading-5 text-muted">Isi nama file dan dua kode. <b>Input 1</b> (fungsi <code class="font-mono">async function handleNamaEndpoint(req, res)</code> + baris <code class="font-mono">case "slug": return handleNamaEndpoint(req, res);</code>) disisipkan otomatis ke <code class="font-mono">api/index.js</code>: fungsi di bagian handler, baris case di dalam <code class="font-mono">switch (routeKey)</code>, dan baris <code class="font-mono">import ...</code> bila ada. <b>Input 2</b> (<code class="font-mono">export default { slug, name, ... }</code>) disimpan di <code class="font-mono">src/apis/endpoints/NAMA.js</code>. Baris case boleh dikosongkan bila hanya ada satu fungsi dan satu slug.</p>
@@ -367,7 +369,7 @@ function addTab() {
       <label class="block text-xs font-extrabold">Input 2 — kode pemanggil / dokumentasi (TikTok.js)<textarea class="input mt-1 font-mono text-xs" id="ae-d" rows="14" spellcheck="false" placeholder="export default { slug, name, description, category, method, endpoint, parameters, ... };">${esc(AE.docs)}</textarea></label>
       <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <label class="block text-xs font-extrabold">Cara menerbitkan<select class="input mt-1" id="ae-m"><option value="pr" ${AE.mode === 'pr' ? 'selected' : ''}>Buat Pull Request dulu (aman, ada preview Vercel)</option><option value="main" ${AE.mode === 'main' ? 'selected' : ''}>Langsung ke cabang utama (otomatis deploy)</option></select></label>
-        <label class="flex items-center gap-2 pb-2 text-sm font-bold"><input type="checkbox" id="ae-o" class="h-4 w-4 accent-[rgb(var(--gold2))]" ${AE.timpa ? 'checked' : ''}>Timpa jika sudah ada</label></div>
+        <label class="flex items-center gap-2 pb-2 text-sm font-bold"><input type="checkbox" id="ae-o" class="h-4 w-4 accent-[rgb(var(--gold2))]" ${AE.timpa ? 'checked' : ''}>Timpa jika sudah ada <span class="font-normal opacity-70">(fungsi, case &amp; docs bernama sama diganti yang baru)</span></label></div>
       <div class="flex flex-wrap gap-2"><button class="btn btn-gold" id="ae-go" ${AE.busy ? 'disabled' : ''}>${icon('Rocket', 'h-4 w-4')}${AE.busy ? 'Mengirim…' : 'Tambahkan endpoint'}</button><button class="btn btn-ghost" id="ae-ex" type="button">${icon('FileCode', 'h-4 w-4')}Isi contoh</button></div>
       ${AE.err ? `<p class="text-sm font-bold text-red">${esc(AE.err)}</p>` : ''}
     </div>${result}</section>

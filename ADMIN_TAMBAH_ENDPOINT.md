@@ -31,6 +31,17 @@ Setiap tambahan dibungkus `// >>> AUTO-ENDPOINT:NAMA` … `// <<< AUTO-ENDPOINT:
 - **Buat Pull Request dulu** (default): cabang `admin/endpoint-<nama>-<kode>` + PR. Vercel membuat preview; merge bila sudah beres.
 - **Langsung ke cabang utama**: commit langsung dan deploy otomatis, tanpa tinjauan.
 
+## Menimpa yang sudah ada (default: aktif)
+Kotak **Timpa jika sudah ada** tercentang secara default. Artinya:
+- **Fungsi bernama sama** di `index.js` (milik endpoint asli maupun hasil panel) dibuang, lalu diganti yang baru. Batas fungsi lama dicari dengan pemindai yang memperhatikan string, template, komentar, dan regex, lalu **diverifikasi dua kali** (penutup harus `}` di kolom 0 dan sama dengan `}` kolom 0 pertama). Kalau batasnya tidak pasti, fungsi **tidak ditimpa** dan muncul error, bukan ditebak.
+- **Case ber-slug sama** di `switch (routeKey)` dibuang kalau bentuknya sederhana (`case "x": return fn(req, res);`). Yang berkelompok (`case "a": case "b": ...`) tidak diubah; case baru tetap di paling atas sehingga yang menang.
+- **Slug milik modul `api/_ext`** (yang dicek lebih dulu dari `switch`) ditambahkan ke `AUTO_OVERRIDE_EXT` supaya case baru benar-benar dipakai. Modul ext lama tetap ada tetapi dilewati.
+- **Docs** `src/apis/endpoints/NAMA.js` diganti.
+- Hasilnya dilaporkan di kartu hasil dan di deskripsi PR: apa yang ditimpa, dan peringatan (mis. fungsi lama yang tak terpakai lagi). Fungsi helper bersama yang ditimpa menampilkan jumlah pemanggilnya di tempat lain, jadi periksa sebelum merge.
+- Hilangkan centang **Timpa** kalau ingin penolakan (409) saat ada yang bentrok.
+
+Penanda tambahan di `api/index.js`: `// AUTO-OVERRIDE-INSERT` (di dalam `AUTO_OVERRIDE_EXT`). Jangan dihapus.
+
 ## Pemeriksaan otomatis
 - Sintaks docs dicek, dan **seluruh `index.js` hasil gabungan** dicek dengan `node --check` (termasuk deklarasi ganda) sebelum menulis ke GitHub.
 - Nama file valid dan bukan file inti. Docs yang sudah ada ditolak kecuali **Timpa**; nama beda huruf besar/kecil dari file lama (`TikTok` vs `tiktok`) ditolak.
