@@ -165,6 +165,7 @@ export function applyToIndex(src, a, { timpa = false, extraSlugs = new Set(), ex
   const had = blockRe('AUTO-ENDPOINT', a.file).test(src) || blockRe('AUTO-CASE', a.file).test(src);
   if (had && !timpa) throw new ApiError(409, `Endpoint "${a.file}" sudah pernah ditambahkan lewat panel. Centang "Timpa jika sudah ada" untuk menggantinya.`);
   let out = src.replace(blockRe('AUTO-ENDPOINT', a.file), '').replace(blockRe('AUTO-CASE', a.file), '');
+  if (had) report.ditimpa.push({ jenis: 'blok-panel', nama: a.file });
 
   // ---- fungsi bernama sama: yang lama dibuang (rentangnya diverifikasi dua kali) ----
   const routerZone = () => {
