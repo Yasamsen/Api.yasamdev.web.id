@@ -16376,6 +16376,187 @@ async function handleGoogleImage(req, res) {
 }
 // <<< AUTO-ENDPOINT:googleimage
 
+// >>> AUTO-ENDPOINT:sflresolver
+async function handleSflResolver(req, res) {
+  try {
+    if (req.method !== "GET") {
+      return res.status(405).json({
+        status: false,
+        message: "Method harus GET"
+      });
+    }
+
+    const input = String(req.query.url || "").trim();
+
+    if (!input) {
+      return res.status(400).json({
+        status: false,
+        message: "Parameter url wajib diisi"
+      });
+    }
+
+    let current;
+
+    try {
+      current = new URL(input);
+    } catch {
+      return res.status(400).json({
+        status: false,
+        message: "URL tidak valid"
+      });
+    }
+
+    const isSflHost = hostname =>
+      hostname === "sfl.gl" ||
+      hostname.endsWith(".sfl.gl");
+
+    if (
+      current.protocol !== "https:" ||
+      !isSflHost(current.hostname.toLowerCase())
+    ) {
+      return res.status(400).json({
+        status: false,
+        message: "URL harus menggunakan HTTPS dari domain sfl.gl"
+      });
+    }
+
+    const isUnsafeHost = hostname => {
+      const host = hostname.toLowerCase();
+
+      if (
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host.endsWith(".local") ||
+        host === "::1" ||
+        host === "[::1]"
+      ) return true;
+
+      const parts = host.split(".");
+      if (parts.length === 4 && parts.every(p => /^\d+$/.test(p))) {
+        const ip = parts.map(Number);
+
+        if (
+          ip.some(n => n < 0 || n > 255) ||
+          ip[0] === 10 ||
+          ip[0] === 127 ||
+          ip[0] === 0 ||
+          (ip[0] === 169 && ip[1] === 254) ||
+          (ip[0] === 172 && ip[1] >= 16 && ip[1] <= 31) ||
+          (ip[0] === 192 && ip[1] === 168)
+        ) return true;
+      }
+
+      return false;
+    };
+
+    const chain = [];
+    const maxHop = 10;
+    let resolved = false;
+
+    for (let i = 0; i < maxHop; i++) {
+      if (
+        current.protocol !== "https:" ||
+        isUnsafeHost(current.hostname)
+      ) {
+        throw new Error("Tujuan redirect tidak diizinkan");
+      }
+
+      const response = await fetch(current.href, {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+          "Accept":
+            "text/html,application/xhtml+xml,*/*;q=0.8"
+        },
+        signal: AbortSignal.timeout(15000)
+      });
+
+      chain.push({
+        url: current.href,
+        status: response.status
+      });
+
+      if (
+        response.status >= 300 &&
+        response.status < 400
+      ) {
+        const location = response.headers.get("location");
+
+        if (!location) {
+          throw new Error("Header redirect tidak memiliki location");
+        }
+
+        current = new URL(location, current.href);
+        continue;
+      }
+
+      if (!response.ok) {
+        throw new Error(`Server mengembalikan HTTP ${response.status}`);
+      }
+
+      const contentType =
+        response.headers.get("content-type") || "";
+
+      if (contentType.includes("text/html")) {
+        const html = await response.text();
+
+        if (
+          /id=["']verify["']/i.test(html) ||
+          /captcha|passcode|verification required/i.test(html)
+        ) {
+          return res.status(403).json({
+            status: false,
+            message:
+              "Halaman membutuhkan verifikasi tambahan. Resolver tidak melewati verifikasi.",
+            data: null,
+            chain
+          });
+        }
+
+        return res.status(200).json({
+          status: true,
+          source: "SFL Link Resolver",
+          data: {
+            originalUrl: input,
+            finalUrl: current.href,
+            title: (
+              html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || ""
+            ).replace(/<[^>]*>/g, "").trim(),
+            resolved: false,
+            note: "Halaman berhasil dibuka, tetapi belum ditemukan redirect tujuan."
+          },
+          chain
+        });
+      }
+
+      resolved = true;
+
+      return res.status(200).json({
+        status: true,
+        source: "SFL Link Resolver",
+        data: {
+          originalUrl: input,
+          finalUrl: current.href,
+          resolved
+        },
+        chain
+      });
+    }
+
+    throw new Error(`Redirect melebihi batas ${maxHop} hop`);
+
+  } catch (error) {
+    return res.status(500).json({
+      status: false,
+      message: "Gagal memproses SFL link",
+      error: error.message
+    });
+  }
+}
+// <<< AUTO-ENDPOINT:sflresolver
+
 // AUTO-HANDLERS-INSERT (panel admin menyisipkan fungsi handler baru tepat di atas baris ini; jangan hapus)
 
 export default async function handler(req, res) {
@@ -16406,6 +16587,10 @@ export default async function handler(req, res) {
 
   switch (routeKey) {
     // AUTO-CASE-INSERT (panel admin menyisipkan baris case baru di sini; jangan hapus)
+    // >>> AUTO-CASE:sflresolver
+    case "sflresolver":
+      return handleSflResolver(req, res);
+    // <<< AUTO-CASE:sflresolver
     // >>> AUTO-CASE:googleimage
     case "googleimage":
       return handleGoogleImage(req, res);
