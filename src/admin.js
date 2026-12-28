@@ -33,7 +33,7 @@ function logout() { token = ''; sessionStorage.removeItem('admin_token'); S = nu
 
 const UNITS = { second: 'detik', minute: 'menit', hour: 'jam', day: 'hari' };
 const tile = (c, fg = '#14102b') => `style="--tile:rgb(var(--${c}));--tile-fg:${fg}"`;
-const logo = `<span class="flex items-center gap-2.5"><span class="logo-mark"><img src="/favicon.png" alt="SamApi" /></span><span class="font-display text-[21px] leading-none">Sam<span class="text-gold">Api</span> <span class="text-dim">Admin</span></span></span>`;
+const logo = `<span class="flex items-center gap-2.5"><span class="logo-mark"><img src="/favicon.png?v=2" alt="SamApi" /></span><span class="font-display text-[21px] leading-none">Sam<span class="text-gold">Api</span> <span class="text-dim">Admin</span></span></span>`;
 const themeBtn = () => `<button id="th" class="chip !flex items-center justify-center !px-0 w-9" aria-label="Ganti tema">${icon(getTheme() === 'dark' ? 'Sun' : 'Moon', 'h-4 w-4')}</button>`;
 
 function renderLogin(msg = '') {
