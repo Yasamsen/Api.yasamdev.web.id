@@ -2,6 +2,9 @@
   "functions": {
     "api/index.js": { "maxDuration": 60 }
   },
+  "crons": [
+    { "path": "/api/health-cron", "schedule": "0 3 * * *" }
+  ],
   "rewrites": [
     { "source": "/raw/:id", "destination": "/api/index" },
     { "source": "/api/:path*", "destination": "/api/index" },

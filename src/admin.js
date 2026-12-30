@@ -29,7 +29,7 @@ async function call(path, body) {
   if (!r.ok) throw new Error(d.message || 'Permintaan gagal (' + r.status + ')');
   return d;
 }
-function logout() { token = ''; sessionStorage.removeItem('admin_token'); S = null; SN = null; UL = null; AE.info = null; editing = null; render(); }
+function logout() { token = ''; sessionStorage.removeItem('admin_token'); S = null; SN = null; UL = null; H.items = null; H.stop = true; AE.info = null; editing = null; render(); }
 
 const UNITS = { second: 'detik', minute: 'menit', hour: 'jam', day: 'hari' };
 const tile = (c, fg = '#14102b') => `style="--tile:rgb(var(--${c}));--tile-fg:${fg}"`;
@@ -99,14 +99,14 @@ function render() {
     <div class="flex items-center gap-2">${themeBtn()}<a class="chip !inline-flex items-center" href="/">${icon('ExternalLink', 'h-3.5 w-3.5')}Lihat situs</a><button class="chip" id="out">${icon('LogOut', 'h-3.5 w-3.5')}Keluar</button></div></header>
   ${S.persistent ? '' : `<div class="card page-enter mb-5 flex items-start gap-3 p-4" style="background:rgb(var(--yellow));color:rgb(var(--on-light))">${icon('TriangleAlert', 'mt-0.5 h-5 w-5 shrink-0')}<p class="text-sm font-bold">URLDATABASE belum diatur, jadi pengaturan hanya tersimpan di memori dan bisa hilang saat server restart. Isi URLDATABASE (MongoDB) di Vercel agar permanen.</p></div>`}
   <section class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">${statCard('Total endpoint', LIST.length, 'Layers', 'gold2')}${statCard('Sedang error', nErr, 'ShieldAlert', 'red')}${statCard('Dikunci', nLck, 'Lock', 'yellow')}${statCard('API key', S.keys.length, 'KeyRound', 'green')}</section>
-  <nav class="mb-4 flex gap-2" aria-label="Bagian admin"><button class="chip ${tab === 'endpoint' ? 'is-active' : ''}" data-tab="endpoint">Endpoint</button><button class="chip ${tab === 'keys' ? 'is-active' : ''}" data-tab="keys">API key</button><button class="chip ${tab === 'snippet' ? 'is-active' : ''}" data-tab="snippet">Snippet</button><button class="chip ${tab === 'users' ? 'is-active' : ''}" data-tab="users">Pengguna</button><button class="chip ${tab === 'add' ? 'is-active' : ''}" data-tab="add">Tambah endpoint</button></nav>
+  <nav class="mb-4 flex gap-2" aria-label="Bagian admin"><button class="chip ${tab === 'endpoint' ? 'is-active' : ''}" data-tab="endpoint">Endpoint</button><button class="chip ${tab === 'health' ? 'is-active' : ''}" data-tab="health">Kesehatan</button><button class="chip ${tab === 'keys' ? 'is-active' : ''}" data-tab="keys">API key</button><button class="chip ${tab === 'snippet' ? 'is-active' : ''}" data-tab="snippet">Snippet</button><button class="chip ${tab === 'users' ? 'is-active' : ''}" data-tab="users">Pengguna</button><button class="chip ${tab === 'add' ? 'is-active' : ''}" data-tab="add">Tambah endpoint</button></nav>
   ${tab === 'endpoint' ? `
   <section class="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><div class="flex min-w-0 items-center gap-3"><span class="iconbox h-10 w-10 shrink-0" ${tile(S.settings?.translate ? 'green' : 'lilac')}>${icon('Languages', 'h-5 w-5')}</span>
     <div class="min-w-0"><b class="text-sm">Terjemahkan respons ke Bahasa Indonesia</b><p class="text-xs leading-5 text-muted">Teks deskriptif dari sumber (mis. kondisi cuaca, ringkasan) diterjemahkan otomatis. Nama, URL, angka, dan kode tidak diubah. Bila layanan terjemahan gagal, teks asli tetap dikirim. Pengguna bisa menambah <code class="font-mono">?bahasa=en</code> untuk teks asli.</p></div></div>
     <button class="chip ${S.settings?.translate ? 'is-active' : ''}" id="trg" aria-pressed="${!!S.settings?.translate}">${icon('Languages', 'h-3.5 w-3.5')}${S.settings?.translate ? 'Aktif untuk semua' : 'Nonaktif'}</button></section>
   <div class="mb-4 grid gap-3 sm:grid-cols-[1fr_14rem]"><input class="input" type="search" id="q" placeholder="Cari endpoint" value="${esc(q)}" aria-label="Cari endpoint"><select class="input" id="cat" aria-label="Kategori"><option value="">Semua kategori</option>${cats.map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
   <section class="card" id="list">${shown.map(rowHtml).join('') || '<p class="p-6 text-sm text-muted">Tidak ada endpoint yang cocok. Ubah kata kunci atau kategori.</p>'}</section>
-  <p class="mt-3 text-xs leading-5 text-muted">Perubahan tersimpan otomatis. Endpoint berstatus Error menjawab pengguna dengan HTTP 503 dan pesan di atas. Endpoint yang dikunci butuh API key. Batas permintaan dihitung per alamat IP, atau per API key kalau pengguna memakai key; lewat batas, pengguna mendapat HTTP 429. Admin yang login tetap bisa mengakses semuanya. Bahasa respons per endpoint mengalahkan pengaturan global: pilih "Asli" untuk endpoint yang hasil terjemahannya kurang pas atau yang memang sudah berbahasa Indonesia.</p>` : tab === 'snippet' ? snippetTab() : tab === 'users' ? usersTab() : tab === 'add' ? addTab() : `
+  <p class="mt-3 text-xs leading-5 text-muted">Perubahan tersimpan otomatis. Endpoint berstatus Error menjawab pengguna dengan HTTP 503 dan pesan di atas. Endpoint yang dikunci butuh API key. Batas permintaan dihitung per alamat IP, atau per API key kalau pengguna memakai key; lewat batas, pengguna mendapat HTTP 429. Admin yang login tetap bisa mengakses semuanya. Bahasa respons per endpoint mengalahkan pengaturan global: pilih "Asli" untuk endpoint yang hasil terjemahannya kurang pas atau yang memang sudah berbahasa Indonesia.</p>` : tab === 'health' ? healthTab() : tab === 'snippet' ? snippetTab() : tab === 'users' ? usersTab() : tab === 'add' ? addTab() : `
   <section class="card mb-5 p-5"><h2 class="font-display text-lg">Buat API key</h2>
     <div class="mt-3 grid gap-3 sm:grid-cols-[1fr_16rem_auto]"><input class="input" type="text" id="kn" maxlength="60" placeholder="Nama key, mis. Aplikasi Budi" aria-label="Nama key"><select class="input" id="ks" aria-label="Cakupan"><option value="*">Semua endpoint terkunci</option><option value="pick">Pilih endpoint tertentu</option></select><button class="btn btn-gold" id="kc">${icon('Plus', 'h-4 w-4')}Buat key</button></div>
     <div id="pick" hidden class="mt-3 max-h-48 overflow-auto rounded-2xl border-[2.5px] border-ink p-3">${lockedList.length ? lockedList.map((e) => `<label class="flex items-center gap-2 py-1 text-sm font-bold"><input type="checkbox" class="h-4 w-4 accent-[rgb(var(--gold2))]" value="${esc(e.key)}">${esc(e.name)}</label>`).join('') : '<p class="text-sm text-muted">Belum ada endpoint yang dikunci. Kunci dulu di tab Endpoint.</p>'}</div>
@@ -119,6 +119,7 @@ function render() {
   if (tab === 'snippet' && SN === null && !snBusy) loadSnippets();
   if (tab === 'users' && UL === null && !ulBusy) loadUsers();
   if (tab === 'add' && AE.info === null && !AE.loadingInfo) loadAddInfo();
+  if (tab === 'health' && H.items === null && !H.busy) loadHealth();
 }
 
 function bindTheme() { document.getElementById('th').onclick = () => { toggleTheme(); S && token ? render() : renderLogin(); }; }
@@ -158,6 +159,8 @@ function bind() {
     bindSnippet();
   } else if (tab === 'users') {
     bindUsers();
+  } else if (tab === 'health') {
+    bindHealth();
   } else if (tab === 'add') {
     bindAdd();
   } else {
@@ -434,6 +437,168 @@ function bindUsers() {
     try { await ulCall('admin-user', { method: 'POST', body: { id: b.dataset.uban, banned: ban } }); toast(ban ? 'User diblokir' : 'Blokir dibuka'); UL = null; render(); }
     catch (err) { toast(err.message); }
   }));
+}
+
+/* =========================================================
+   KESEHATAN ENDPOINT
+   Admin menekan "Cek semua": tiap endpoint dipanggil server dengan contoh request dari docs-nya.
+   Hidup = menjawab sukses & isinya wajar. Mati = gagal di server/sumber. Perlu contoh = 400/401/403
+   (contoh request kurang, bukan tanda endpoint mati). Hasil juga tampil publik di halaman docs.
+   ========================================================= */
+const API_BY_KEY = new Map(apiDefinitions.map((a) => [a.endpoint.replace(/^\/api\//, ''), a]));
+const H = { items: null, cron: false, busy: false, running: false, stop: false, done: 0, total: 0, filter: 'all', q: '' };
+const HSTATE = {
+  hidup: { label: 'Hidup', c: 'green', ic: 'CircleCheck' },
+  mati: { label: 'Mati', c: 'red', ic: 'CircleX' },
+  'perlu-contoh': { label: 'Perlu contoh', c: 'yellow', ic: 'CircleHelp' },
+  dimatikan: { label: 'Dimatikan admin', c: 'lilac', ic: 'Ban' },
+  dilewati: { label: 'Tidak dicek', c: 'lilac', ic: 'CircleMinus' },
+  belum: { label: 'Belum dicek', c: 'lilac', ic: 'Clock' },
+};
+const HORDER = { mati: 0, 'perlu-contoh': 1, belum: 2, hidup: 3, dimatikan: 4, dilewati: 5 };
+const stateOf = (key) => (H.items?.[key]?.state || 'belum');
+
+/** Contoh request untuk sebuah endpoint, diambil dari metadata docs. */
+function healthSpec(a) {
+  if (!a) return { skip: true, reason: 'Metadata docs tidak ditemukan.' };
+  const method = String(a.method || 'GET').toUpperCase();
+  if (method !== 'GET') return { skip: true, method, reason: `Endpoint ${method} (butuh body/file) tidak dicek otomatis.` };
+  if ((a.parameters || []).some((p) => p.type === 'file')) return { skip: true, reason: 'Butuh upload file, tidak dicek otomatis.' };
+  let qs = '';
+  try { const m = String(a.exampleRequest || '').match(/https?:\/\/\S+/); if (m) qs = new URL(m[0]).search.slice(1); } catch { /* pakai parameter */ }
+  if (!qs) {
+    const sp = new URLSearchParams();
+    for (const p of a.parameters || []) {
+      if (!p.required) continue;
+      const ex = p.example;
+      if (ex == null || ex === '' || typeof ex === 'object') return { skip: true, reason: `Parameter wajib "${p.name}" belum punya contoh di docs.` };
+      sp.set(p.name, String(ex));
+    }
+    qs = sp.toString();
+  }
+  return { query: qs, method: 'GET' };
+}
+
+function ago(ts) {
+  if (!ts) return '—';
+  const d = Math.max(0, Date.now() - ts), m = Math.round(d / 60000);
+  if (m < 1) return 'baru saja';
+  if (m < 60) return `${m} mnt lalu`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} jam lalu` : `${Math.round(h / 24)} hari lalu`;
+}
+
+function spark(item) {
+  const hs = (item?.history || []).slice(-20);
+  if (!hs.length) return '';
+  const col = { hidup: 'green', mati: 'red', 'perlu-contoh': 'yellow' };
+  return `<span class="inline-flex items-end gap-[2px]" aria-label="Riwayat ${hs.length} pemeriksaan terakhir">${hs.map((x) => `<i style="display:block;width:5px;height:12px;border-radius:2px;background:rgb(var(--${col[x.s] || 'lilac'}));opacity:${x.s === 'dilewati' || x.s === 'dimatikan' ? 0.35 : 1}"></i>`).join('')}</span>`;
+}
+
+function healthRow(e) {
+  const it = H.items?.[e.key];
+  const st = HSTATE[stateOf(e.key)];
+  const busy = H.pending?.has(e.key);
+  const meta = it && it.state !== 'dilewati' && it.state !== 'dimatikan' ? `${it.ms} ms${it.slow ? ' · lambat' : ''} · ${ago(it.checkedAt)}` : it ? ago(it.checkedAt) : '';
+  const last = it && it.state === 'mati' && it.lastOkAt ? ` · terakhir hidup ${ago(it.lastOkAt)}` : '';
+  const fails = it && it.state === 'mati' && it.fails > 1 ? ` · gagal ${it.fails}x berturut-turut` : '';
+  return `<div class="grid items-center gap-3 border-b-2 hair px-4 py-3 last:border-0 md:grid-cols-[minmax(0,1.4fr)_9.5rem_minmax(0,1.6fr)_auto]" data-hk="${esc(e.key)}">
+    <div class="flex min-w-0 items-center gap-3"><span class="iconbox h-9 w-9 shrink-0" ${tile(st.c)}>${icon(st.ic, 'h-4 w-4')}</span><div class="min-w-0"><b class="block truncate text-sm">${esc(e.name)}</b><code class="block truncate font-mono text-[11px] text-dim">${esc(e.path)}</code></div></div>
+    <div class="text-xs font-extrabold" style="color:rgb(var(--${st.c === 'lilac' ? 'muted' : st.c === 'yellow' ? 'warn' : st.c === 'green' ? 'ok' : 'red'}))">${busy ? 'Memeriksa…' : esc(st.label)}<div class="mt-1">${spark(it)}</div></div>
+    <div class="min-w-0 text-xs leading-5 text-muted"><div>${esc(meta)}${esc(last)}${esc(fails)}</div>${it?.message ? `<div class="truncate" title="${esc(it.message)}">${esc(it.message)}</div>` : ''}</div>
+    <button class="chip" data-hcheck="${esc(e.key)}" ${busy ? 'disabled' : ''}>${icon('RefreshCw', 'h-3.5 w-3.5')}Cek</button></div>`;
+}
+
+function healthShown() {
+  const q = H.q.trim().toLowerCase();
+  return LIST.filter((e) => (H.filter === 'all' || stateOf(e.key) === H.filter) && (!q || (e.name + e.path).toLowerCase().includes(q)))
+    .sort((a, b) => HORDER[stateOf(a.key)] - HORDER[stateOf(b.key)] || a.name.localeCompare(b.name));
+}
+const hcount = (st) => LIST.filter((e) => stateOf(e.key) === st).length;
+
+function healthSummary() {
+  const last = Math.max(0, ...Object.values(H.items || {}).map((x) => x.checkedAt || 0));
+  return `${statCard('Hidup', hcount('hidup'), 'CircleCheck', 'green')}${statCard('Mati', hcount('mati'), 'CircleX', 'red')}${statCard('Perlu contoh', hcount('perlu-contoh'), 'CircleHelp', 'yellow')}${statCard('Belum dicek', hcount('belum'), 'Clock', 'lilac')}
+    <p class="col-span-full text-xs text-muted">${last ? `Pemeriksaan terakhir ${ago(last)}.` : 'Belum ada pemeriksaan.'}</p>`;
+}
+
+function healthTab() {
+  const chips = [['all', 'Semua'], ['mati', 'Mati'], ['perlu-contoh', 'Perlu contoh'], ['hidup', 'Hidup'], ['belum', 'Belum dicek'], ['dilewati', 'Tidak dicek']];
+  return `<section class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4" id="hl-sum">${H.items ? healthSummary() : ''}</section>
+  <section class="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><div class="min-w-0"><b class="text-sm">Kesehatan endpoint</b>
+    <p class="text-xs leading-5 text-muted">Setiap endpoint dipanggil dengan contoh request dari docs-nya (tidak memakai kuota dan tidak masuk statistik). Hasilnya juga terlihat developer di halaman docs: label "Mati" hanya muncul setelah gagal 2x berturut-turut. ${H.cron ? 'Pemeriksaan ulang otomatis berjalan tiap hari.' : '<b>Pemeriksaan otomatis harian belum aktif</b>: isi env CRON_SECRET di Vercel lalu deploy ulang.'}</p></div>
+    <div class="flex flex-wrap gap-2"><button class="chip is-active" id="hl-all" ${H.running ? 'hidden' : ''}>${icon('Activity', 'h-3.5 w-3.5')}Cek semua</button><button class="chip" id="hl-bad" ${H.running ? 'hidden' : ''}>${icon('RefreshCw', 'h-3.5 w-3.5')}Ulangi yang mati</button><button class="chip" id="hl-stop" ${H.running ? '' : 'hidden'}>${icon('Square', 'h-3.5 w-3.5')}Berhenti <span id="hl-prog">${H.done}/${H.total}</span></button></div></section>
+  <div class="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><input class="input" type="search" id="hl-q" placeholder="Cari endpoint" value="${esc(H.q)}" aria-label="Cari endpoint"><div class="flex flex-wrap gap-2">${chips.map(([k, l]) => `<button class="chip ${H.filter === k ? 'is-active' : ''}" data-hf="${k}">${l}</button>`).join('')}</div></div>
+  <section class="card" id="hl-list">${H.items === null ? '<p class="p-6 text-sm text-muted">Memuat…</p>' : healthShown().map(healthRow).join('') || '<p class="p-6 text-sm text-muted">Tidak ada endpoint di filter ini.</p>'}</section>
+  <p class="mt-3 text-xs leading-5 text-muted"><b>Perlu contoh</b>: server menjawab 400/401/403, artinya contoh request di docs kurang lengkap, bukan endpoint mati. <b>Tidak dicek</b>: endpoint POST/upload file atau parameter wajib tanpa contoh. Lengkapi contoh di file docs supaya ikut terpantau.</p>`;
+}
+
+function refreshHealthView() {
+  if (tab !== 'health') return;
+  const sum = document.getElementById('hl-sum'); const list = document.getElementById('hl-list');
+  if (sum) sum.innerHTML = H.items ? healthSummary() : '';
+  if (list) list.innerHTML = healthShown().map(healthRow).join('') || '<p class="p-6 text-sm text-muted">Tidak ada endpoint di filter ini.</p>';
+  const prog = document.getElementById('hl-prog'); if (prog) prog.textContent = `${H.done}/${H.total}`;
+  bindHealthRows(); refreshIcons();
+}
+
+async function loadHealth() {
+  H.busy = true;
+  try { const d = await call('health'); H.items = d.items || {}; H.cron = !!d.cron; } catch (err) { H.items = {}; toast(err.message); }
+  H.busy = false;
+  if (tab === 'health') render();
+}
+
+async function checkOne(key) {
+  const a = API_BY_KEY.get(key);
+  const spec = healthSpec(a);
+  (H.pending ||= new Set()).add(key);
+  try {
+    const d = await call('health/check', { slug: key, ...spec });
+    H.items[key] = d.item;
+  } catch (err) {
+    if (/Sesi habis/.test(err.message)) return;
+    toast(`${key}: ${err.message}`);
+  } finally { H.pending.delete(key); }
+}
+
+async function runHealth(keys) {
+  if (H.running || !keys.length) return;
+  H.running = true; H.stop = false; H.done = 0; H.total = keys.length;
+  render();
+  const queue = [...keys];
+  const worker = async () => {
+    while (queue.length && !H.stop && token) {
+      await checkOne(queue.shift());
+      H.done++;
+      refreshHealthView();
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, worker));
+  H.running = false;
+  if (token) { toast(H.stop ? 'Pemeriksaan dihentikan' : 'Pemeriksaan selesai'); render(); }
+}
+
+function bindHealthRows() {
+  document.querySelectorAll('[data-hcheck]').forEach((b) => (b.onclick = async () => {
+    const key = b.dataset.hcheck;
+    (H.pending ||= new Set()).add(key); refreshHealthView();
+    await checkOne(key); refreshHealthView();
+  }));
+}
+
+function bindHealth() {
+  document.getElementById('hl-all').onclick = () => runHealth(LIST.map((e) => e.key));
+  document.getElementById('hl-bad').onclick = () => {
+    const bad = LIST.filter((e) => stateOf(e.key) === 'mati').map((e) => e.key);
+    if (!bad.length) return toast('Tidak ada endpoint yang mati');
+    runHealth(bad);
+  };
+  document.getElementById('hl-stop').onclick = () => { H.stop = true; };
+  const qi = document.getElementById('hl-q');
+  qi.oninput = () => { H.q = qi.value; refreshHealthView(); };
+  document.querySelectorAll('[data-hf]').forEach((b) => (b.onclick = () => { H.filter = b.dataset.hf; render(); }));
+  bindHealthRows();
 }
 
 if (token) load(); else renderLogin();

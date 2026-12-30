@@ -25,6 +25,7 @@ import { svgToAlightXml } from "./_svg-to-am.js";
 import { EXT_ROUTES, handleExt } from "./_ext/handler.js";
 import { publishEndpoint, publishStatus } from "./_ext/publish.js";
 import { installTranslate } from "./_translate.js";
+import { HEALTH_HEADER, healthToken, healthTokenOk, probeEndpoint, mergeHealth, publicView, validSlug, cleanQuery } from "./_health.js";
 // AUTO-IMPORT-INSERT (panel admin "Tambah endpoint" menyisipkan import baru tepat di atas baris ini; jangan hapus)
 // Semua endpoint digabung ke 1 file supaya hanya dihitung 1 Serverless
 // Function oleh Vercel (Hobby plan cuma boleh maksimal 12 function).
@@ -14738,6 +14739,7 @@ async function adminRateHit(id, windowMs) {
 // Dipanggil sebelum endpoint dijalankan. true = request dihentikan.
 async function adminGate(req, res, routeKey) {
   if (!routeKey || routeKey.startsWith("admin") || ADMIN_OPEN.has(routeKey)) return false;
+  if (healthIsProbe(req)) return false;
   const cfg = await adminLoad();
   const rule = cfg.endpoints[routeKey];
   if (!rule || (rule.status !== "error" && !rule.locked && !rule.limit)) return false;
@@ -14840,8 +14842,22 @@ async function handleAdmin(req, res, routeKey) {
 
   if (sub === "state" && req.method === "GET") return res.status(200).json(view());
   if (sub === "tambah-endpoint/status" && req.method === "GET") return res.status(200).json({ status: true, ...publishStatus() });
+  if (sub === "health" && req.method === "GET") return res.status(200).json({ status: true, items: await healthLoadAll(true), cron: !!String(process.env.CRON_SECRET || "").trim() });
   if (req.method !== "POST") return res.status(405).json({ status: false, message: "Method tidak diizinkan." });
   const b = await adminBody(req);
+
+  // Periksa satu endpoint (tab Kesehatan). Contoh request dikirim dari panel karena metadata docs ada di frontend.
+  if (sub === "health/check") {
+    try {
+      const slug = String(b.slug || "");
+      if (!validSlug(slug)) return res.status(400).json({ status: false, message: "Slug tidak valid." });
+      if (b.query != null && cleanQuery(b.query) === null) return res.status(400).json({ status: false, message: "Query contoh tidak valid." });
+      const item = await healthCheckOne(req, cfg, slug, { query: b.query || "", skip: !!b.skip, method: String(b.method || "GET").toUpperCase(), reason: b.reason });
+      return res.status(200).json({ status: true, slug, item });
+    } catch (e) {
+      return res.status(Number(e?.status) || 500).json({ status: false, message: e?.message || "Gagal memeriksa endpoint." });
+    }
+  }
 
   // Tambah endpoint dari panel: kode ditulis ke repo GitHub (commit / Pull Request), lalu Vercel deploy ulang.
   if (sub === "tambah-endpoint") {
@@ -14897,8 +14913,80 @@ async function handleEndpointStatus(req, res) {
   const cfg = await adminLoad();
   const out = {};
   for (const [slug, r] of Object.entries(cfg.endpoints)) if (r.status === "error" || r.locked || r.limit) out[slug] = { status: r.status, message: r.status === "error" ? r.message : "", locked: !!r.locked, limit: r.limit || null };
+  // kesehatan: publik hanya melihat "hidup", atau "mati" setelah gagal 2x berturut-turut (hindari alarm palsu)
+  const health = {};
+  for (const [slug, h] of Object.entries(await healthLoadAll())) {
+    if (h.state === "hidup" || (h.state === "mati" && (h.fails || 0) >= 2)) health[slug] = publicView(h);
+  }
   res.setHeader("Cache-Control", "public, s-maxage=10, stale-while-revalidate=30");
-  return res.status(200).json({ status: true, endpoints: out });
+  return res.status(200).json({ status: true, endpoints: out, health });
+}
+
+/* ============================================================
+ * KESEHATAN ENDPOINT
+ * Admin (tab Kesehatan) atau cron memanggil tiap endpoint dengan contoh request-nya lewat HTTP ke diri sendiri
+ * (header internal x-health-check, tanpa kuota/login/statistik), lalu menyimpan hasilnya di koleksi
+ * endpoint_health (cadangan memori bila MongoDB tidak ada). Logika klasifikasi: api/_health.js.
+ * ============================================================ */
+const healthMem = new Map();
+let healthCache = { at: 0, data: null };
+const HEALTH_CACHE_MS = 20_000;
+const healthIsProbe = (req) => healthTokenOk(adminSecret(), req.headers?.[HEALTH_HEADER]);
+
+async function healthLoadAll(force = false) {
+  if (!force && healthCache.data && Date.now() - healthCache.at < HEALTH_CACHE_MS) return healthCache.data;
+  const out = {};
+  try {
+    const m = await getStatsMongo();
+    if (m) {
+      for (const d of await m.db.collection("endpoint_health").find({}).limit(2000).toArray()) { const { _id, ...rest } = d; out[_id] = rest; }
+    } else for (const [k, v] of healthMem) out[k] = v;
+  } catch (e) { console.error("health load:", e?.message); for (const [k, v] of healthMem) out[k] = v; }
+  healthCache = { at: Date.now(), data: out };
+  return out;
+}
+async function healthSave(slug, rec) {
+  healthMem.set(slug, rec);
+  if (healthCache.data) healthCache.data[slug] = rec;
+  try {
+    const m = await getStatsMongo();
+    if (m) await m.db.collection("endpoint_health").updateOne({ _id: slug }, { $set: rec }, { upsert: true });
+  } catch (e) { console.error("health save:", e?.message); }
+}
+function healthOrigin(req) {
+  const host = String(req.headers?.["x-forwarded-host"] || req.headers?.host || "").split(",")[0].trim() || String(process.env.VERCEL_PROJECT_PRODUCTION_URL || "").trim();
+  return `${/^(localhost|127\.|\[::1\])/.test(host) ? "http" : "https"}://${host}`;
+}
+async function healthCheckOne(req, cfg, slug, spec = {}) {
+  const prev = (await healthLoadAll())[slug];
+  let res;
+  if (cfg.endpoints?.[slug]?.status === "error") res = { state: "dimatikan", code: 503, message: String(cfg.endpoints[slug].message || "Dimatikan oleh admin.").slice(0, 160), ms: 0 };
+  else if (spec.skip || (spec.method && spec.method !== "GET")) res = { state: "dilewati", code: 0, message: String(spec.reason || "Tidak bisa dicek otomatis (butuh body/file).").slice(0, 160), ms: 0 };
+  else res = await probeEndpoint({ origin: healthOrigin(req), slug, query: spec.query || "", token: healthToken(adminSecret()) });
+  const rec = mergeHealth(prev, res, { method: "GET", query: cleanQuery(spec.query) ?? "" });
+  await healthSave(slug, rec);
+  return rec;
+}
+
+// Cron harian (vercel.json). Memeriksa ulang endpoint yang contoh request-nya sudah tersimpan, yang terlama dicek lebih dulu.
+async function handleHealthCron(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  const secret = String(process.env.CRON_SECRET || "");
+  const bearer = adminBearer(req);
+  if (!(secret && bearer && adminSafeEq(bearer, secret)) && !adminTokenOk(bearer)) return res.status(401).json({ status: false, message: "Tidak diizinkan." });
+  const cfg = await adminLoad(true);
+  const queue = Object.entries(await healthLoadAll(true)).filter(([, h]) => h.req && h.state !== "dilewati").sort((a, b) => (a[1].checkedAt || 0) - (b[1].checkedAt || 0));
+  const startLimit = Date.now() + 28_000; // probe terlama 25 dtk; maxDuration fungsi 60 dtk
+  const sum = { diperiksa: 0, hidup: 0, mati: 0, "perlu-contoh": 0, dimatikan: 0, tersisa: 0 };
+  const worker = async () => {
+    while (queue.length && Date.now() < startLimit) {
+      const [slug, h] = queue.shift();
+      try { const r = await healthCheckOne(req, cfg, slug, { query: h.req?.query || "" }); sum.diperiksa++; sum[r.state] = (sum[r.state] || 0) + 1; } catch (e) { console.error("health cron:", slug, e?.message); }
+    }
+  };
+  await Promise.all(Array.from({ length: 5 }, worker));
+  sum.tersisa = queue.length;
+  return res.status(200).json({ status: true, ...sum });
 }
 
 /* ============================================================
@@ -15641,6 +15729,7 @@ const USER_GATE_SKIP = /^(stats|endpoint-status|admin|snippet|raw|auth|add-subdo
 // Dipanggil sebelum endpoint dijalankan. true = request dihentikan.
 async function userGate(req, res, routeKey) {
   if (req.method === "OPTIONS" || !routeKey || USER_GATE_SKIP.test(routeKey)) return false;
+  if (healthIsProbe(req)) return false; // pemeriksaan kesehatan internal: tanpa login & tanpa kuota
   if (!authReady() || process.env.REQUIRE_LOGIN === "0") return false;
   if (adminTokenOk(adminBearer(req))) return false;
   try {
@@ -15847,6 +15936,7 @@ export default async function handler(req, res) {
 
   if (routeKey === "admin" || routeKey.startsWith("admin/")) return handleAdmin(req, res, routeKey);
   if (routeKey === "endpoint-status") return handleEndpointStatus(req, res);
+  if (routeKey === "health-cron") return handleHealthCron(req, res);
   if (routeKey === "snippet" || routeKey.startsWith("snippet/")) return handleSnippet(req, res, routeKey);
   if (routeKey === "auth" || routeKey.startsWith("auth/")) return handleAuth(req, res, routeKey);
   if (routeKey.startsWith("raw/")) { // /raw/<slug> (rewrite di vercel.json) -> curl -sL https://domain/raw/<slug>
@@ -15858,12 +15948,13 @@ export default async function handler(req, res) {
   try { if (await adminGate(req, res, routeKey)) return; } catch (e) { console.error("adminGate:", e?.message); }
 
   // hitung statistik untuk halaman /status (endpoint /api/stats sendiri tidak dihitung)
-  if (routeKey !== "stats") {
+  const isProbe = healthIsProbe(req); // panggilan pemeriksaan kesehatan tidak dihitung di statistik/terjemahan
+  if (routeKey !== "stats" && !isProbe) {
     const startedAt = Date.now();
     res.on("finish", () => statsRecord(routeKey, res.statusCode, Date.now() - startedAt));
   }
 
-  await translateHook(req, res, routeKey); // terjemahan respons ke Indonesia bila diaktifkan di admin
+  if (!isProbe) await translateHook(req, res, routeKey); // terjemahan respons ke Indonesia bila diaktifkan di admin
 
   // endpoint tambahan (api/_ext): sudah melewati userGate + adminGate di atas, jadi kuota & kunci admin berlaku
   if (EXT_ROUTES.has(routeKey) && !AUTO_OVERRIDE_EXT.has(routeKey)) return handleExt(req, res, routeKey);
