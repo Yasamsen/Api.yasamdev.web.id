@@ -420,3 +420,8 @@ pre, code { overflow-wrap: normal; }
 .meter.indet > span { width: 38%; border-right: 0; animation: indet 1.4s var(--ease) infinite; }
 @keyframes indet { 0% { margin-left: -38%; } 100% { margin-left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .meter.indet > span { animation: none; margin-left: 31%; } }
+
+/* Tab admin: bisa digeser ke samping di layar sempit */
+.tabnav { display: flex; gap: 0.5rem; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px 2px 6px; touch-action: pan-x; }
+.tabnav::-webkit-scrollbar { display: none; }
+.tabnav > * { flex: 0 0 auto; white-space: nowrap; }
