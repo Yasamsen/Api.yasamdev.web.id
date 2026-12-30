@@ -63,19 +63,24 @@ function renderLogin(msg = '') {
 
 async function load() { try { S = await call('state'); render(); } catch (err) { renderLogin(err.message); } }
 
-/* Aturan per endpoint (error/kunci/batas/bahasa) tidak lagi diatur dari panel: pengguna diatur di tab Pengguna dan
-   masalah endpoint dipantau di tab Kesehatan. Aturan lama yang masih tersimpan ditampilkan di sini supaya bisa dihapus. */
-function legacyRules() {
-  const rows = LIST.filter((e) => { const r = S.endpoints[e.key]; return r && (r.status === 'error' || r.locked || r.limit || r.translate); });
-  if (!rows.length) return '';
-  return `<section class="card mb-4 p-4"><b class="text-sm">Aturan lama yang masih aktif</b>
-    <p class="mb-3 mt-1 text-xs leading-5 text-muted">Endpoint di bawah masih punya aturan dari pengaturan sebelumnya dan tetap berlaku untuk pengguna. Hapus aturan agar endpoint kembali normal.</p>
-    ${rows.map((e) => {
-    const r = S.endpoints[e.key];
-    const tags = [r.status === 'error' ? `Error${r.message ? `: ${r.message}` : ''}` : '', r.locked ? 'Dikunci' : '', r.limit ? `Batas ${r.limit.max}/${UNITS[r.limit.per] || r.limit.per}` : '', r.translate ? `Bahasa: ${r.translate === 'on' ? 'selalu Indonesia' : 'asli'}` : ''].filter(Boolean);
-    return `<div class="flex flex-wrap items-center justify-between gap-3 border-t-2 hair py-3"><div class="min-w-0"><b class="block truncate text-sm">${esc(e.name)}</b><code class="block truncate font-mono text-[11px] text-dim">${esc(e.path)}</code><span class="mt-1 block text-xs text-muted">${esc(tags.join(' · '))}</span></div>
-      <button class="chip" data-rr="${esc(e.key)}">${icon('RotateCcw', 'h-3.5 w-3.5')}Hapus aturan</button></div>`;
-  }).join('')}</section>`;
+function rowHtml(e) {
+  const r = S.endpoints[e.key] || { status: 'ok', message: '', locked: false };
+  const err = r.status === 'error';
+  const lim = r.limit;
+  const tr = r.translate || '';
+  return `<div class="grid items-center gap-3 border-b-2 hair px-4 py-3 last:border-0 md:grid-cols-[minmax(0,1.3fr)_9rem_minmax(0,1.5fr)_auto]" data-k="${esc(e.key)}">
+    <div class="flex min-w-0 items-center gap-3"><span class="iconbox h-9 w-9 shrink-0" ${tile(err ? 'red' : r.locked ? 'yellow' : 'lilac')}>${icon(e.ic, 'h-4 w-4')}</span>
+      <div class="min-w-0"><div class="flex flex-wrap items-center gap-1.5"><b class="truncate text-sm">${esc(e.name)}</b>${err ? '<span class="badge" style="background:rgb(var(--red))">Error</span>' : ''}${r.locked ? '<span class="badge" style="background:rgb(var(--yellow))">Dikunci</span>' : ''}${lim ? `<span class="badge" style="background:rgb(var(--lilac))">${lim.max}/${UNITS[lim.per]}</span>` : ''}${tr === 'on' ? '<span class="badge" style="background:rgb(var(--green))">ID</span>' : tr === 'off' ? '<span class="badge" style="background:rgb(var(--lilac))">EN</span>' : ''}</div>
+      <span class="block truncate font-mono text-[11px] text-dim">${esc(e.path)}</span></div></div>
+    <select class="input !h-10 !text-xs" data-f="status" aria-label="Status ${esc(e.name)}"><option value="ok" ${err ? '' : 'selected'}>Normal</option><option value="error" ${err ? 'selected' : ''}>Error</option></select>
+    <input class="input !h-10 !text-xs" type="text" data-f="message" maxlength="300" placeholder="${err ? 'Pesan untuk pengguna' : 'Pesan jika error (opsional)'}" value="${esc(r.message)}" aria-label="Pesan ${esc(e.name)}">
+    <button class="chip ${r.locked ? 'is-active' : ''}" data-f="locked" aria-pressed="${r.locked}">${icon(r.locked ? 'Lock' : 'LockOpen', 'h-3.5 w-3.5')}${r.locked ? 'Dikunci' : 'Kunci'}</button>
+    <div class="flex flex-wrap items-center gap-2 md:col-span-full md:pl-12"><span class="text-[11px] font-extrabold text-dim">${icon('Gauge', 'mr-1 inline h-3.5 w-3.5')}Batas per pengguna</span>
+      <input class="input !h-9 !w-24 !text-xs" type="number" min="1" max="1000000" inputmode="numeric" data-f="limit-max" placeholder="Tanpa" value="${lim ? lim.max : ''}" aria-label="Batas permintaan ${esc(e.name)}">
+      <span class="text-xs text-muted">permintaan per</span>
+      <select class="input !h-9 !w-28 !text-xs" data-f="limit-per" aria-label="Satuan waktu ${esc(e.name)}">${Object.entries(UNITS).map(([v, l]) => `<option value="${v}" ${(lim?.per || 'minute') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <span class="ml-2 text-[11px] font-extrabold text-dim">${icon('Languages', 'mr-1 inline h-3.5 w-3.5')}Bahasa respons</span>
+      <select class="input !h-9 !w-48 !text-xs" data-f="translate" aria-label="Bahasa respons ${esc(e.name)}"><option value="" ${tr ? '' : 'selected'}>Ikuti pengaturan global</option><option value="on" ${tr === 'on' ? 'selected' : ''}>Selalu Indonesia</option><option value="off" ${tr === 'off' ? 'selected' : ''}>Asli (tanpa terjemah)</option></select></div></div>`;
 }
 
 function statCard(label, n, ic, c) {
@@ -84,8 +89,10 @@ function statCard(label, n, ic, c) {
 
 function render() {
   if (!token || !S) return renderLogin();
+  const cats = [...new Set(LIST.map((e) => e.category))];
   const nErr = Object.values(S.endpoints).filter((r) => r.status === 'error').length;
   const nLck = Object.values(S.endpoints).filter((r) => r.locked).length;
+  const shown = LIST.filter((e) => (!cat || e.category === cat) && (!q || (e.name + e.path).toLowerCase().includes(q.toLowerCase())));
   const lockedList = LIST.filter((e) => S.endpoints[e.key]?.locked);
   $app.innerHTML = `<main class="mx-auto max-w-5xl px-4 pb-20 pt-5 sm:px-6">
   <header class="mb-6 flex flex-wrap items-center justify-between gap-3">${logo}
@@ -97,7 +104,9 @@ function render() {
   <section class="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><div class="flex min-w-0 items-center gap-3"><span class="iconbox h-10 w-10 shrink-0" ${tile(S.settings?.translate ? 'green' : 'lilac')}>${icon('Languages', 'h-5 w-5')}</span>
     <div class="min-w-0"><b class="text-sm">Terjemahkan respons ke Bahasa Indonesia</b><p class="text-xs leading-5 text-muted">Teks deskriptif dari sumber (mis. kondisi cuaca, ringkasan) diterjemahkan otomatis. Nama, URL, angka, dan kode tidak diubah. Bila layanan terjemahan gagal, teks asli tetap dikirim. Pengguna bisa menambah <code class="font-mono">?bahasa=en</code> untuk teks asli.</p></div></div>
     <button class="chip ${S.settings?.translate ? 'is-active' : ''}" id="trg" aria-pressed="${!!S.settings?.translate}">${icon('Languages', 'h-3.5 w-3.5')}${S.settings?.translate ? 'Aktif untuk semua' : 'Nonaktif'}</button></section>
-  ${legacyRules()}` : tab === 'health' ? healthTab() : tab === 'snippet' ? snippetTab() : tab === 'users' ? usersTab() : tab === 'add' ? addTab() : `
+  <div class="mb-4 grid gap-3 sm:grid-cols-[1fr_14rem]"><input class="input" type="search" id="q" placeholder="Cari endpoint" value="${esc(q)}" aria-label="Cari endpoint"><select class="input" id="cat" aria-label="Kategori"><option value="">Semua kategori</option>${cats.map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+  <section class="card" id="list">${shown.map(rowHtml).join('') || '<p class="p-6 text-sm text-muted">Tidak ada endpoint yang cocok. Ubah kata kunci atau kategori.</p>'}</section>
+  <p class="mt-3 text-xs leading-5 text-muted">Perubahan tersimpan otomatis. Endpoint berstatus Error menjawab pengguna dengan HTTP 503 dan pesan di atas. Endpoint yang dikunci butuh API key. Batas permintaan dihitung per alamat IP, atau per API key kalau pengguna memakai key; lewat batas, pengguna mendapat HTTP 429. Admin yang login tetap bisa mengakses semuanya. Bahasa respons per endpoint mengalahkan pengaturan global: pilih "Asli" untuk endpoint yang hasil terjemahannya kurang pas atau yang memang sudah berbahasa Indonesia.</p>` : tab === 'health' ? healthTab() : tab === 'snippet' ? snippetTab() : tab === 'users' ? usersTab() : tab === 'add' ? addTab() : `
   <section class="card mb-5 p-5"><h2 class="font-display text-lg">Buat API key</h2>
     <div class="mt-3 grid gap-3 sm:grid-cols-[1fr_16rem_auto]"><input class="input" type="text" id="kn" maxlength="60" placeholder="Nama key, mis. Aplikasi Budi" aria-label="Nama key"><select class="input" id="ks" aria-label="Cakupan"><option value="*">Semua endpoint terkunci</option><option value="pick">Pilih endpoint tertentu</option></select><button class="btn btn-gold" id="kc">${icon('Plus', 'h-4 w-4')}Buat key</button></div>
     <div id="pick" hidden class="mt-3 max-h-48 overflow-auto rounded-2xl border-[2.5px] border-ink p-3">${lockedList.length ? lockedList.map((e) => `<label class="flex items-center gap-2 py-1 text-sm font-bold"><input type="checkbox" class="h-4 w-4 accent-[rgb(var(--gold2))]" value="${esc(e.key)}">${esc(e.name)}</label>`).join('') : '<p class="text-sm text-muted">Belum ada endpoint yang dikunci. Kunci dulu di tab Endpoint.</p>'}</div>
@@ -125,7 +134,28 @@ function bind() {
   document.getElementById('out').onclick = logout;
   document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; newKey = ''; render(); }));
   if (tab === 'endpoint') {
-    document.querySelectorAll('[data-rr]').forEach((b) => (b.onclick = () => act('endpoint', { slug: b.dataset.rr, status: 'ok', message: '', locked: false, limit: null, translate: '' }, 'Aturan dihapus')));
+    const qi = document.getElementById('q');
+    qi.oninput = () => { q = qi.value; const pos = qi.selectionStart; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(pos, pos); };
+    document.getElementById('cat').onchange = (e) => { cat = e.target.value; render(); };
+    document.querySelectorAll('#list [data-k]').forEach((row) => {
+      const save = (lockToggle) => {
+        const status = row.querySelector('[data-f=status]').value;
+        const message = row.querySelector('[data-f=message]').value.trim();
+        const lockBtn = row.querySelector('[data-f=locked]');
+        const locked = lockToggle ? lockBtn.getAttribute('aria-pressed') !== 'true' : lockBtn.getAttribute('aria-pressed') === 'true';
+        if (status === 'error' && !message) { toast('Isi pesan untuk pengguna dulu.'); row.querySelector('[data-f=message]').focus(); return; }
+        const lm = row.querySelector('[data-f=limit-max]').value.trim();
+        const limit = lm ? { max: Number(lm), per: row.querySelector('[data-f=limit-per]').value } : null;
+        const translate = row.querySelector('[data-f=translate]').value;
+        act('endpoint', { slug: row.dataset.k, status, message, locked, limit, translate }, 'Tersimpan');
+      };
+      row.querySelector('[data-f=status]').onchange = () => save(false);
+      row.querySelector('[data-f=message]').onchange = () => save(false);
+      row.querySelector('[data-f=limit-max]').onchange = () => save(false);
+      row.querySelector('[data-f=limit-per]').onchange = () => save(false);
+      row.querySelector('[data-f=translate]').onchange = () => save(false);
+      row.querySelector('[data-f=locked]').onclick = () => save(true);
+    });
     document.getElementById('trg').onclick = () => act('settings', { translate: !S.settings?.translate }, S.settings?.translate ? 'Terjemahan dimatikan' : 'Terjemahan diaktifkan');
   } else if (tab === 'snippet') {
     bindSnippet();
