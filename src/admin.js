@@ -107,6 +107,9 @@ function render() {
   <div class="mb-4 grid gap-3 sm:grid-cols-[1fr_14rem]"><input class="input" type="search" id="q" placeholder="Cari endpoint" value="${esc(q)}" aria-label="Cari endpoint"><select class="input" id="cat" aria-label="Kategori"><option value="">Semua kategori</option>${cats.map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
   <section class="card" id="list">${shown.map(rowHtml).join('') || '<p class="p-6 text-sm text-muted">Tidak ada endpoint yang cocok. Ubah kata kunci atau kategori.</p>'}</section>
   <p class="mt-3 text-xs leading-5 text-muted">Perubahan tersimpan otomatis. Endpoint berstatus Error menjawab pengguna dengan HTTP 503 dan pesan di atas. Endpoint yang dikunci butuh API key. Batas permintaan dihitung per alamat IP, atau per API key kalau pengguna memakai key; lewat batas, pengguna mendapat HTTP 429. Admin yang login tetap bisa mengakses semuanya. Bahasa respons per endpoint mengalahkan pengaturan global: pilih "Asli" untuk endpoint yang hasil terjemahannya kurang pas atau yang memang sudah berbahasa Indonesia.</p>` : tab === 'health' ? healthTab() : tab === 'snippet' ? snippetTab() : tab === 'users' ? usersTab() : tab === 'add' ? addTab() : `
+  <section class="card mb-5 p-5"><div class="flex items-center justify-between gap-2"><h2 class="font-display text-lg">Permintaan key</h2>${RQ ? `<span class="chip">${RQ.filter((r) => r.status === 'pending').length} menunggu</span>` : ''}</div>
+    ${rqErr ? `<p class="mt-3 text-sm text-red">${esc(rqErr)}</p>` : RQ === null ? '<p class="mt-3 text-sm text-muted">Memuat…</p>' : RQ.filter((r) => r.status === 'pending').map((r) => `<div class="mt-3 rounded-2xl border-[2.5px] border-ink p-3"><div class="flex flex-wrap items-start justify-between gap-2"><div class="min-w-0"><b class="text-sm">${esc(r.name || '(tanpa nama)')}</b> <span class="text-xs text-muted">${esc(r.email)}</span><p class="mt-1 text-xs leading-5">${esc(r.reason)}</p><p class="mt-1 text-[11px] text-muted">${ago(r.createdAt)}</p></div><div class="flex gap-2"><button class="chip" data-rq-ok="${esc(r.id)}">${icon('Check', 'h-3.5 w-3.5')}Setujui</button><button class="chip" style="background:rgb(var(--red));color:#fff" data-rq-no="${esc(r.id)}">${icon('X', 'h-3.5 w-3.5')}Tolak</button></div></div></div>`).join('') || '<p class="mt-3 text-sm text-muted">Tidak ada permintaan yang menunggu.</p>'}
+    <p class="mt-3 text-xs leading-5 text-muted">Menyetujui membuat key khusus (cakupan semua endpoint) yang langsung tampil di profil pengguna. Key itu juga muncul di daftar di bawah dan bisa dinonaktifkan atau dihapus kapan saja.</p></section>
   <section class="card mb-5 p-5"><h2 class="font-display text-lg">Buat API key</h2>
     <div class="mt-3 grid gap-3 sm:grid-cols-[1fr_16rem_auto]"><input class="input" type="text" id="kn" maxlength="60" placeholder="Nama key, mis. Aplikasi Budi" aria-label="Nama key"><select class="input" id="ks" aria-label="Cakupan"><option value="*">Semua endpoint terkunci</option><option value="pick">Pilih endpoint tertentu</option></select><button class="btn btn-gold" id="kc">${icon('Plus', 'h-4 w-4')}Buat key</button></div>
     <div id="pick" hidden class="mt-3 max-h-48 overflow-auto rounded-2xl border-[2.5px] border-ink p-3">${lockedList.length ? lockedList.map((e) => `<label class="flex items-center gap-2 py-1 text-sm font-bold"><input type="checkbox" class="h-4 w-4 accent-[rgb(var(--gold2))]" value="${esc(e.key)}">${esc(e.name)}</label>`).join('') : '<p class="text-sm text-muted">Belum ada endpoint yang dikunci. Kunci dulu di tab Endpoint.</p>'}</div>
@@ -120,6 +123,7 @@ function render() {
   if (tn && ta) tn.scrollLeft = Math.max(0, ta.offsetLeft - (tn.clientWidth - ta.offsetWidth) / 2);
   if (tab === 'snippet' && SN === null && !snBusy) loadSnippets();
   if (tab === 'users' && UL === null && !ulBusy) loadUsers();
+  if (tab === 'keys' && RQ === null && !rqBusy) loadRequests();
   if (tab === 'add' && AE.info === null && !AE.loadingInfo) loadAddInfo();
   if (tab === 'health' && H.items === null && !H.busy) loadHealth();
 }
@@ -175,6 +179,8 @@ function bind() {
       if (pickMode && !scopes.length) return toast('Pilih minimal satu endpoint.');
       act('key/create', { name, scopes }, 'Key dibuat');
     };
+    document.querySelectorAll('[data-rq-ok]').forEach((b) => (b.onclick = () => { const note = prompt('Catatan untuk pengguna (opsional):', '') ; if (note === null) return; decideRequest(b.dataset.rqOk, 'approve', note); }));
+    document.querySelectorAll('[data-rq-no]').forEach((b) => (b.onclick = () => { const note = prompt('Alasan penolakan (opsional):', ''); if (note === null) return; decideRequest(b.dataset.rqNo, 'reject', note); }));
     document.getElementById('cp')?.addEventListener('click', () => navigator.clipboard?.writeText(newKey).then(() => toast('Tersalin')));
     document.querySelectorAll('[data-kt]').forEach((b) => (b.onclick = () => act('key/toggle', { id: b.dataset.kt }, 'Diperbarui')));
     document.querySelectorAll('[data-kd]').forEach((b) => (b.onclick = () => { if (confirm('Hapus key ini? Aplikasi yang memakainya akan ditolak.')) act('key/delete', { id: b.dataset.kd }, 'Key dihapus'); }));
@@ -291,6 +297,7 @@ function bindSnippet() {
 /* =========================================================
    TAB PENGGUNA — daftar akun Google, limit harian, blokir
    ========================================================= */
+let RQ = null; let rqBusy = false; let rqErr = '';
 let UL = null; let ulBusy = false; let ulErr = ''; let ulQ = ''; let ulDefault = 100;
 
 async function ulCall(path, { method = 'GET', body } = {}) {
@@ -299,6 +306,19 @@ async function ulCall(path, { method = 'GET', body } = {}) {
   if (r.status === 401 && token) logout();
   if (!r.ok || d.status === false) throw new Error(d.message || 'Permintaan gagal (' + r.status + ')');
   return d;
+}
+async function loadRequests() {
+  rqBusy = true; rqErr = '';
+  try { RQ = (await ulCall('admin-requests')).data || []; } catch (e) { RQ = []; rqErr = e.message; }
+  rqBusy = false;
+  if (tab === 'keys' && S) render();
+}
+async function decideRequest(id, action, note) {
+  try { await ulCall('admin-request', { method: 'POST', body: { id, action, note } }); toast(action === 'approve' ? 'Disetujui, key khusus dibuat' : 'Ditolak'); }
+  catch (e) { toast(e.message); }
+  await loadRequests();
+  try { S = await call('state'); } catch { /* biarkan */ }
+  if (tab === 'keys') render();
 }
 async function loadUsers() {
   ulBusy = true; ulErr = '';

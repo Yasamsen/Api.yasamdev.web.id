@@ -15540,6 +15540,7 @@ async function usersCol() {
     usersIndexed = true;
     col.createIndex({ apikey: 1 }, { unique: true, sparse: true }).catch(() => { usersIndexed = false; });
     col.createIndex({ githubId: 1 }, { unique: true, sparse: true }).catch(() => { usersIndexed = false; });
+    col.createIndex({ "keys.key": 1 }, { unique: true, sparse: true }).catch(() => { usersIndexed = false; });
   }
   return col;
 }
@@ -15748,7 +15749,7 @@ async function userGate(req, res, routeKey) {
       if (!sub) { res.status(401).json({ status: false, endpoint: routeKey, login_required: true, message: "Sesi login habis. Silakan login ulang." }); return true; }
       user = await col.findOne({ _id: sub });
     } else if (supplied.startsWith("sam_")) {
-      user = await col.findOne({ apikey: supplied });
+      user = await col.findOne({ $or: [{ apikey: supplied }, { "keys.key": supplied }] });
       if (!user) { res.status(401).json({ status: false, endpoint: routeKey, invalid_key: true, message: "API key tidak valid. Cek key kamu di halaman Profil." }); return true; }
     } else if (supplied) {
       const cfg = await adminLoad(); // key buatan admin (lama) tetap diterima
@@ -15798,6 +15799,8 @@ async function userGate(req, res, routeKey) {
   }
 }
 
+const USER_KEY_MAX = 5; // jumlah key tambahan per pengguna
+
 async function handleAuth(req, res, routeKey) {
   res.setHeader("Cache-Control", "no-store");
   const sub = routeKey.replace(/^auth\/?/, "");
@@ -15842,6 +15845,88 @@ async function handleAuth(req, res, routeKey) {
       const apikey = userNewKey();
       await col.updateOne({ _id: u._id }, { $set: { apikey } });
       return res.status(200).json({ status: true, user: userPublic({ ...u, apikey }) });
+    }
+
+    // ---- key tambahan buatan pengguna + permintaan key khusus ----
+    if (sub === "keys" || sub.startsWith("key/")) {
+      const u = await userFromReq(req, col);
+      if (!u) return fail(401, "Sesi login habis. Silakan login ulang.");
+      if (u.banned) return fail(403, "Akun ini diblokir oleh admin.");
+      const m = await getStatsMongo();
+      const reqCol = m ? m.db.collection("key_requests") : null;
+      const keysOf = (x) => (x.keys || []).map((k) => ({ id: k.id, name: k.name, key: k.key, createdAt: k.createdAt }));
+      const requestOf = async () => {
+        if (!reqCol) return null;
+        const r = await reqCol.findOne({ _id: String(u._id) });
+        if (!r) return null;
+        let active = false;
+        if (r.status === "approved" && r.keyId) { const cfg = await adminLoad(); active = cfg.keys.some((k) => k.id === r.keyId && k.active); }
+        return { status: r.status === "approved" && !active ? "revoked" : r.status, reason: r.reason, note: r.note || "", createdAt: r.createdAt, decidedAt: r.decidedAt || null, key: r.status === "approved" && active ? r.grantedKey : "" };
+      };
+      if (sub === "keys" && req.method === "GET") {
+        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(u), request: await requestOf() });
+      }
+      if (sub === "key/create" && req.method === "POST") {
+        const b = await adminBody(req);
+        const name = String(b.name || "").trim().slice(0, 40);
+        if (!name) return fail(400, "Nama key wajib diisi, mis. Bot Telegram.");
+        if ((u.keys || []).length >= USER_KEY_MAX) return fail(400, `Maksimal ${USER_KEY_MAX} key tambahan. Hapus salah satu dulu.`);
+        const entry = { id: crypto.randomBytes(5).toString("hex"), name, key: userNewKey(), createdAt: Date.now() };
+        const r = await col.updateOne({ _id: u._id, $expr: { $lt: [{ $size: { $ifNull: ["$keys", []] } }, USER_KEY_MAX] } }, { $push: { keys: entry } });
+        if (!r.matchedCount) return fail(400, `Maksimal ${USER_KEY_MAX} key tambahan. Hapus salah satu dulu.`);
+        return res.status(200).json({ status: true, created: entry, max: USER_KEY_MAX, keys: keysOf({ keys: [...(u.keys || []), entry] }), request: await requestOf() });
+      }
+      if (sub === "key/delete" && req.method === "POST") {
+        const b = await adminBody(req);
+        const r = await col.updateOne({ _id: u._id }, { $pull: { keys: { id: String(b.id || "") } } });
+        if (!r.modifiedCount) return fail(404, "Key tidak ditemukan.");
+        const nu = await col.findOne({ _id: u._id });
+        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(nu), request: await requestOf() });
+      }
+      if (sub === "key/request" && req.method === "POST") {
+        if (!reqCol) return fail(503, "Database belum tersedia.");
+        const b = await adminBody(req);
+        const reason = String(b.reason || "").trim().slice(0, 400);
+        if (reason.length < 10) return fail(400, "Tulis alasan singkat (minimal 10 karakter), mis. untuk apa key ini dipakai.");
+        const cur = await requestOf();
+        if (cur && (cur.status === "pending" || cur.status === "approved")) return fail(409, cur.status === "pending" ? "Permintaanmu sedang menunggu persetujuan admin." : "Kamu sudah punya key khusus yang aktif.");
+        await reqCol.updateOne({ _id: String(u._id) }, { $set: { userId: String(u._id), name: u.name || "", email: u.email || "", reason, status: "pending", note: "", createdAt: Date.now(), decidedAt: null, keyId: "", grantedKey: "" } }, { upsert: true });
+        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(u), request: await requestOf() });
+      }
+      return fail(404, "Aksi key tidak dikenal.");
+    }
+
+    if (sub === "admin-requests" || sub === "admin-request") {
+      if (!adminTokenOk(adminBearer(req))) return fail(401, "Sesi admin habis. Login ulang.");
+      const m = await getStatsMongo();
+      if (!m) return fail(503, "Database belum tersedia.");
+      const reqCol = m.db.collection("key_requests");
+      if (sub === "admin-requests" && req.method === "GET") {
+        const docs = await reqCol.find({}).sort({ createdAt: -1 }).limit(200).toArray();
+        return res.status(200).json({ status: true, data: docs.map((r) => ({ id: r._id, name: r.name, email: r.email, reason: r.reason, status: r.status, note: r.note || "", createdAt: r.createdAt, decidedAt: r.decidedAt || null })) });
+      }
+      if (sub === "admin-request" && req.method === "POST") {
+        const b = await adminBody(req);
+        const id = String(b.id || "");
+        const r = await reqCol.findOne({ _id: id });
+        if (!r) return fail(404, "Permintaan tidak ditemukan.");
+        if (r.status !== "pending") return fail(409, "Permintaan ini sudah diproses.");
+        const note = String(b.note || "").trim().slice(0, 200);
+        if (b.action === "reject") {
+          await reqCol.updateOne({ _id: id, status: "pending" }, { $set: { status: "rejected", note, decidedAt: Date.now() } });
+          return res.status(200).json({ status: true });
+        }
+        if (b.action !== "approve") return fail(400, "Aksi harus approve atau reject.");
+        const claim = await reqCol.updateOne({ _id: id, status: "pending" }, { $set: { status: "approved", note, decidedAt: Date.now() } });
+        if (!claim.modifiedCount) return fail(409, "Permintaan ini sudah diproses.");
+        const cfg = await adminLoad();
+        const raw = "sk_" + crypto.randomBytes(18).toString("hex");
+        const keyId = crypto.randomBytes(5).toString("hex");
+        cfg.keys.push({ id: keyId, name: `Permintaan: ${r.name || r.email || id}`.slice(0, 60), hash: adminSha(raw), prefix: raw.slice(0, 7), scopes: ["*"], active: true, createdAt: Date.now(), userId: id });
+        await adminSave(cfg);
+        await reqCol.updateOne({ _id: id }, { $set: { keyId, grantedKey: raw } });
+        return res.status(200).json({ status: true });
+      }
     }
 
     if (sub === "admin-users" || sub === "admin-user") {
@@ -15892,7 +15977,7 @@ async function handleCekLimit(req, res) {
     if (!key) return fail(400, "Parameter apikey wajib diisi. Contoh: /api/cek-limit?apikey=sam_xxxxxxxx");
     const col = await usersCol();
     if (!col) return fail(503, "Database belum tersedia.");
-    const u = key.startsWith("sam_") ? await col.findOne({ apikey: key }) : null;
+    const u = key.startsWith("sam_") ? await col.findOne({ $or: [{ apikey: key }, { "keys.key": key }] }) : null;
     if (!u) return fail(404, "API key tidak ditemukan. Cek key kamu di halaman Profil.");
 
     const p = userPublic(u);
