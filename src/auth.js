@@ -94,6 +94,18 @@ export async function regenerateKey() {
   return d.user;
 }
 
+/* ---------- key tambahan & permintaan key khusus ---------- */
+async function getKeys() {
+  const r = await fetch('/api/auth/keys', { headers: authHeaders(), cache: 'no-store' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.status === false) throw new Error(d.message || `Permintaan gagal (${r.status})`);
+  return d;
+}
+export const loadUserKeys = () => getKeys();
+export const createUserKey = (name) => post('key/create', { name });
+export const deleteUserKey = (id) => post('key/delete', { id });
+export const requestSpecialKey = (reason) => post('key/request', { reason });
+
 export function logout() {
   clearSession();
   try { window.google?.accounts?.id?.disableAutoSelect(); } catch { /* abaikan */ }
