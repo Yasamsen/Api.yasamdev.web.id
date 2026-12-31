@@ -431,15 +431,16 @@ function usersTab() {
       <div class="flex min-w-0 items-center gap-3">${u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer" class="h-10 w-10 shrink-0 rounded-full border-2 border-ink object-cover">` : `<span class="iconbox h-10 w-10 shrink-0" ${tile('lilac')}>${icon('User', 'h-4 w-4')}</span>`}
         <div class="min-w-0"><b class="block truncate text-sm">${esc(u.name)}${u.banned ? ' <span class="badge" style="background:rgb(var(--red));color:#fff">diblokir</span>' : ''}</b>
         <span class="block truncate text-[11px] text-dim">${esc(u.email)}</span>
-        <span class="mt-1 block text-[11px] text-muted">${u.used} / ${u.limit} hari ini (${pct}%) · total ${u.total}${u.customLimit ? ' · limit khusus' : ''}</span></div></div>
-      <div class="flex gap-2"><button class="chip" data-ulimit="${esc(u.id)}" data-cur="${u.customLimit || 0}">${icon('Gauge', 'h-3.5 w-3.5')}Limit</button><button class="chip" data-uban="${esc(u.id)}" data-banned="${u.banned ? 1 : 0}" ${u.banned ? '' : 'style="background:rgb(var(--red));color:#fff"'}>${u.banned ? 'Buka blokir' : 'Blokir'}</button></div></div>`;
+        <span class="mt-1 block text-[11px] text-muted">${u.used} / ${u.limit} hari ini (${pct}%) · total ${u.total}${u.customLimit ? ' · limit khusus' : ''}</span>
+        <span class="mt-0.5 block text-[11px] text-muted">Req key: ${u.keyReqMax ? `diizinkan ${u.keyReqUsed} / ${u.keyReqMax} kali` : 'belum diizinkan'}</span></div></div>
+      <div class="flex gap-2"><button class="chip" data-ulimit="${esc(u.id)}" data-cur="${u.customLimit || 0}">${icon('Gauge', 'h-3.5 w-3.5')}Limit</button><button class="chip" data-ureq="${esc(u.id)}" data-max="${u.keyReqMax || 0}" data-used="${u.keyReqUsed || 0}">${icon('KeyRound', 'h-3.5 w-3.5')}Req key</button><button class="chip" data-uban="${esc(u.id)}" data-banned="${u.banned ? 1 : 0}" ${u.banned ? '' : 'style="background:rgb(var(--red));color:#fff"'}>${u.banned ? 'Buka blokir' : 'Blokir'}</button></div></div>`;
   }).join('');
   const empty = UL === null || ulBusy ? '<p class="p-6 text-sm text-muted">Memuat pengguna…</p>'
     : ulErr ? `<p class="p-6 text-sm font-bold text-red">${esc(ulErr)}</p>`
     : `<p class="p-6 text-sm text-muted">${UL.length ? 'Tidak ada pengguna yang cocok.' : 'Belum ada yang login.'}</p>`;
   return `<div class="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><input class="input" type="search" id="uq" placeholder="Cari nama atau email" value="${esc(ulQ)}" aria-label="Cari pengguna"><button class="btn btn-ghost" id="urefresh">${icon('RefreshCw', 'h-4 w-4')}Muat ulang</button></div>
   <section class="card" id="ulist">${rows || empty}</section>
-  <p class="mt-3 text-xs leading-5 text-muted">${UL ? UL.length : 0} pengguna · limit bawaan <b>${ulDefault}</b> request/hari (env <code class="font-mono">USER_DAILY_LIMIT</code>). “Limit” mengatur batas khusus per user; isi 0 untuk kembali ke bawaan.</p>`;
+  <p class="mt-3 text-xs leading-5 text-muted">${UL ? UL.length : 0} pengguna · limit bawaan <b>${ulDefault}</b> request/hari (env <code class="font-mono">USER_DAILY_LIMIT</code>). “Limit” mengatur batas khusus per user; isi 0 untuk kembali ke bawaan. “Req key” memberi hak mengajukan key khusus dan membatasi berapa kali (0 = tidak boleh); tiap pengajuan, termasuk yang ditolak, memakai satu jatah.</p>`;
 }
 
 function bindUsers() {
@@ -451,6 +452,15 @@ function bindUsers() {
     const v = prompt('Limit request per hari untuk user ini (0 = pakai bawaan ' + ulDefault + '):', b.dataset.cur);
     if (v === null) return;
     try { await ulCall('admin-user', { method: 'POST', body: { id: b.dataset.ulimit, limit: Number(v) } }); toast('Limit diperbarui'); UL = null; render(); }
+    catch (err) { toast(err.message); }
+  }));
+  document.querySelectorAll('[data-ureq]').forEach((b) => (b.onclick = async () => {
+    const used = Number(b.dataset.used) || 0;
+    const v = prompt('Berapa kali user ini boleh mengajukan key khusus? (0 = tidak diizinkan, maksimal 100). Sudah terpakai: ' + used, b.dataset.max);
+    if (v === null) return;
+    const body = { id: b.dataset.ureq, keyReqMax: Number(v) };
+    if (used > 0 && Number(v) > 0 && confirm('Reset hitungan terpakai (' + used + ') ke 0 juga?')) body.resetKeyReq = true;
+    try { await ulCall('admin-user', { method: 'POST', body }); toast(Number(v) ? 'Jatah req key diperbarui' : 'Izin req key dicabut'); UL = null; render(); }
     catch (err) { toast(err.message); }
   }));
   document.querySelectorAll('[data-uban]').forEach((b) => (b.onclick = async () => {

@@ -15855,6 +15855,7 @@ async function handleAuth(req, res, routeKey) {
       const m = await getStatsMongo();
       const reqCol = m ? m.db.collection("key_requests") : null;
       const keysOf = (x) => (x.keys || []).map((k) => ({ id: k.id, name: k.name, key: k.key, createdAt: k.createdAt }));
+      const quotaOf = (x) => { const max = Math.max(0, Math.floor(Number(x.keyReqMax) || 0)); const used = Math.max(0, Math.floor(Number(x.keyReqUsed) || 0)); return { max, used, left: Math.max(0, max - used) }; };
       const requestOf = async () => {
         if (!reqCol) return null;
         const r = await reqCol.findOne({ _id: String(u._id) });
@@ -15864,7 +15865,7 @@ async function handleAuth(req, res, routeKey) {
         return { status: r.status === "approved" && !active ? "revoked" : r.status, reason: r.reason, note: r.note || "", createdAt: r.createdAt, decidedAt: r.decidedAt || null, key: r.status === "approved" && active ? r.grantedKey : "" };
       };
       if (sub === "keys" && req.method === "GET") {
-        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(u), request: await requestOf() });
+        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(u), request: await requestOf(), reqQuota: quotaOf(u) });
       }
       if (sub === "key/create" && req.method === "POST") {
         const b = await adminBody(req);
@@ -15874,14 +15875,14 @@ async function handleAuth(req, res, routeKey) {
         const entry = { id: crypto.randomBytes(5).toString("hex"), name, key: userNewKey(), createdAt: Date.now() };
         const r = await col.updateOne({ _id: u._id, $expr: { $lt: [{ $size: { $ifNull: ["$keys", []] } }, USER_KEY_MAX] } }, { $push: { keys: entry } });
         if (!r.matchedCount) return fail(400, `Maksimal ${USER_KEY_MAX} key tambahan. Hapus salah satu dulu.`);
-        return res.status(200).json({ status: true, created: entry, max: USER_KEY_MAX, keys: keysOf({ keys: [...(u.keys || []), entry] }), request: await requestOf() });
+        return res.status(200).json({ status: true, created: entry, max: USER_KEY_MAX, keys: keysOf({ keys: [...(u.keys || []), entry] }), request: await requestOf(), reqQuota: quotaOf(u) });
       }
       if (sub === "key/delete" && req.method === "POST") {
         const b = await adminBody(req);
         const r = await col.updateOne({ _id: u._id }, { $pull: { keys: { id: String(b.id || "") } } });
         if (!r.modifiedCount) return fail(404, "Key tidak ditemukan.");
         const nu = await col.findOne({ _id: u._id });
-        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(nu), request: await requestOf() });
+        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(nu), request: await requestOf(), reqQuota: quotaOf(nu) });
       }
       if (sub === "key/request" && req.method === "POST") {
         if (!reqCol) return fail(503, "Database belum tersedia.");
@@ -15890,8 +15891,14 @@ async function handleAuth(req, res, routeKey) {
         if (reason.length < 10) return fail(400, "Tulis alasan singkat (minimal 10 karakter), mis. untuk apa key ini dipakai.");
         const cur = await requestOf();
         if (cur && (cur.status === "pending" || cur.status === "approved")) return fail(409, cur.status === "pending" ? "Permintaanmu sedang menunggu persetujuan admin." : "Kamu sudah punya key khusus yang aktif.");
+        const q = quotaOf(u);
+        if (!q.max) return fail(403, "Akunmu belum diberi izin meminta key khusus oleh admin.");
+        if (q.left <= 0) return fail(403, `Jatah permintaan key habis (${q.used} dari ${q.max}). Hubungi admin untuk menambah jatah.`);
+        // ambil 1 jatah secara atomik sebelum permintaan dicatat
+        const took = await col.updateOne({ _id: u._id, keyReqUsed: { $lt: q.max } }, { $inc: { keyReqUsed: 1 } });
+        if (!took.modifiedCount) return fail(403, "Jatah permintaan key habis. Hubungi admin untuk menambah jatah.");
         await reqCol.updateOne({ _id: String(u._id) }, { $set: { userId: String(u._id), name: u.name || "", email: u.email || "", reason, status: "pending", note: "", createdAt: Date.now(), decidedAt: null, keyId: "", grantedKey: "" } }, { upsert: true });
-        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(u), request: await requestOf() });
+        return res.status(200).json({ status: true, max: USER_KEY_MAX, keys: keysOf(u), request: await requestOf(), reqQuota: { ...q, used: q.used + 1, left: q.left - 1 } });
       }
       return fail(404, "Aksi key tidak dikenal.");
     }
@@ -15933,13 +15940,19 @@ async function handleAuth(req, res, routeKey) {
       if (!adminTokenOk(adminBearer(req))) return fail(401, "Sesi admin habis. Login ulang.");
       if (sub === "admin-users" && req.method === "GET") {
         const docs = await col.find({}).sort({ lastUsedAt: -1, createdAt: -1 }).limit(500).toArray();
-        return res.status(200).json({ status: true, defaultLimit: userDefaultLimit(), data: docs.map((u) => ({ ...userPublic(u), lastLoginAt: u.lastLoginAt, lastUsedAt: u.lastUsedAt, customLimit: u.limit || 0, apikey: undefined })) });
+        return res.status(200).json({ status: true, defaultLimit: userDefaultLimit(), data: docs.map((u) => ({ ...userPublic(u), lastLoginAt: u.lastLoginAt, lastUsedAt: u.lastUsedAt, customLimit: u.limit || 0, keyReqMax: Math.max(0, Math.floor(Number(u.keyReqMax) || 0)), keyReqUsed: Math.max(0, Math.floor(Number(u.keyReqUsed) || 0)), apikey: undefined })) });
       }
       if (sub === "admin-user" && req.method === "POST") {
         const b = await adminBody(req);
         const set = {};
         if (b.limit !== undefined) { const n = Math.floor(Number(b.limit)); if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return fail(400, "Limit harus angka 0–1.000.000 (0 = pakai default)."); set.limit = n; }
         if (b.banned !== undefined) set.banned = !!b.banned;
+        if (b.keyReqMax !== undefined || b.resetKeyReq) {
+          const cur = await col.findOne({ _id: String(b.id || "") });
+          if (!cur) return fail(404, "User tidak ditemukan.");
+          if (b.keyReqMax !== undefined) { const n = Math.floor(Number(b.keyReqMax)); if (!Number.isFinite(n) || n < 0 || n > 100) return fail(400, "Jatah permintaan key harus angka 0–100 (0 = tidak diizinkan)."); set.keyReqMax = n; }
+          set.keyReqUsed = b.resetKeyReq ? 0 : Math.max(0, Math.floor(Number(cur.keyReqUsed) || 0));
+        }
         if (!Object.keys(set).length) return fail(400, "Tidak ada perubahan.");
         const r = await col.updateOne({ _id: String(b.id || "") }, { $set: set });
         return r.matchedCount ? res.status(200).json({ status: true }) : fail(404, "User tidak ditemukan.");

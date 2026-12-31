@@ -26,12 +26,13 @@ function keysSection() {
           <button data-kx-copy="${esc(k.id)}" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a79fcb] hover:bg-white/10 hover:text-white" aria-label="Salin key">${icon('Copy', 'h-4 w-4')}</button>
           <button data-kx-del="${esc(k.id)}" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#ff8a8a] hover:bg-white/10" aria-label="Hapus key ${esc(k.name)}">${icon('Trash2', 'h-4 w-4')}</button></div>`).join('') || '<p class="text-xs text-muted">Belum ada key tambahan.</p>'}</div>`;
   return `<section class="card mt-5 p-6 sm:p-7" aria-labelledby="pf-keys"><h2 id="pf-keys" class="text-lg">Key tambahan</h2>${body}</section>
-    ${d ? requestSection(d.request) : ''}`;
+    ${d ? requestSection(d.request, d.reqQuota) : ''}`;
 }
 
-function requestSection(r) {
+function requestSection(r, q = { max: 0, used: 0, left: 0 }) {
   const st = r?.status;
   let inner;
+  const banner = `${st === 'rejected' ? `<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--red));color:#fff">Permintaan sebelumnya ditolak${r.note ? ': ' + esc(r.note) : '.'}</p>` : ''}${st === 'revoked' ? '<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Key khusus sebelumnya sudah dicabut admin.</p>' : ''}`;
   if (st === 'pending') inner = `<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Menunggu persetujuan admin (diajukan ${fmtDate(r.createdAt)}).</p><p class="mt-2 text-xs leading-5 text-muted">Alasanmu: ${esc(r.reason)}</p>`;
   else if (st === 'approved') inner = `<p class="mt-3 text-xs font-bold text-ok">Disetujui admin. Ini key khususmu:</p>
       <div class="code-url mt-2 flex items-center gap-2 py-2.5 pl-3.5 pr-2.5"><code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-[12px]">${esc(KS.show.__req ? r.key : mask(r.key))}</code>
@@ -39,8 +40,10 @@ function requestSection(r) {
         <button id="kr-copy" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a79fcb] hover:bg-white/10 hover:text-white" aria-label="Salin key">${icon('Copy', 'h-4 w-4')}</button></div>
       ${r.note ? `<p class="mt-2 text-xs text-muted">Catatan admin: ${esc(r.note)}</p>` : ''}
       <p class="mt-2 text-xs leading-5 text-muted">Pakai seperti key biasa: <code class="font-mono font-bold text-fg">?apikey=KEY</code>. Key ini dikelola admin dan bisa dicabut kapan saja.</p>`;
-  else inner = `${st === 'rejected' ? `<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--red));color:#fff">Permintaan sebelumnya ditolak${r.note ? ': ' + esc(r.note) : '.'}</p>` : ''}${st === 'revoked' ? '<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Key khusus sebelumnya sudah dicabut admin.</p>' : ''}
-      <p class="mt-3 text-xs leading-5 text-muted">Perlu key khusus, misalnya untuk aplikasi publik atau endpoint yang dikunci admin? Ajukan di sini, admin akan meninjau.</p>
+  else if (!q.max) inner = `${banner}<p class="mt-3 text-xs leading-5 text-muted">Akunmu belum diberi izin meminta key khusus. Hubungi admin kalau kamu memerlukannya.</p>`;
+  else if (q.left <= 0) inner = `${banner}<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Jatah permintaan habis (${q.used} dari ${q.max}). Hubungi admin untuk menambah jatah.</p>`;
+  else inner = `${banner}
+      <p class="mt-3 text-xs leading-5 text-muted">Perlu key khusus, misalnya untuk aplikasi publik atau endpoint yang dikunci admin? Ajukan di sini, admin akan meninjau. Sisa jatah permintaan: <b>${q.left}</b> dari ${q.max}.</p>
       <textarea id="kr-reason" class="input mt-3 min-h-[84px] w-full" maxlength="400" placeholder="Untuk apa key ini dipakai? (minimal 10 karakter)" aria-label="Alasan">${esc(KS.draft)}</textarea>
       <button id="kr-send" class="btn btn-ghost btn-sm mt-3 w-full sm:w-auto">${icon('Send', 'h-3.5 w-3.5')} Ajukan key khusus</button>`;
   return `<section class="card mt-5 p-6 sm:p-7" aria-labelledby="pf-req"><h2 id="pf-req" class="text-lg">Minta key khusus</h2>${inner}</section>`;
