@@ -94,7 +94,7 @@ export async function regenerateKey() {
   return d.user;
 }
 
-/* ---------- key tambahan & permintaan key khusus ---------- */
+/* ---------- key tambahan & key pendek ---------- */
 async function getKeys() {
   const r = await fetch('/api/auth/keys', { headers: authHeaders(), cache: 'no-store' });
   const d = await r.json().catch(() => ({}));
@@ -104,7 +104,12 @@ async function getKeys() {
 export const loadUserKeys = () => getKeys();
 export const createUserKey = (name) => post('key/create', { name });
 export const deleteUserKey = (id) => post('key/delete', { id });
-export const requestSpecialKey = (reason) => post('key/request', { reason });
+export async function setCustomKey(key) {
+  const d = await post('key/custom', { key });
+  setSession(auth.token, d.user);
+  emit();
+  return d;
+}
 
 export function logout() {
   clearSession();

@@ -1,5 +1,5 @@
 import { esc, icon, refreshIcons } from './utils.js';
-import { auth, isLoggedIn, avatar, openLogin, logout, regenerateKey, refreshUser, copyWithFlash, toast, loadUserKeys, createUserKey, deleteUserKey, requestSpecialKey } from './auth.js';
+import { auth, isLoggedIn, avatar, openLogin, logout, regenerateKey, refreshUser, copyWithFlash, toast, loadUserKeys, createUserKey, deleteUserKey, setCustomKey } from './auth.js';
 
 /* =========================================================
    PROFIL — /profile
@@ -26,27 +26,19 @@ function keysSection() {
           <button data-kx-copy="${esc(k.id)}" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a79fcb] hover:bg-white/10 hover:text-white" aria-label="Salin key">${icon('Copy', 'h-4 w-4')}</button>
           <button data-kx-del="${esc(k.id)}" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#ff8a8a] hover:bg-white/10" aria-label="Hapus key ${esc(k.name)}">${icon('Trash2', 'h-4 w-4')}</button></div>`).join('') || '<p class="text-xs text-muted">Belum ada key tambahan.</p>'}</div>`;
   return `<section class="card mt-5 p-6 sm:p-7" aria-labelledby="pf-keys"><h2 id="pf-keys" class="text-lg">Key tambahan</h2>${body}</section>
-    ${d ? requestSection(d.request, d.reqQuota) : ''}`;
+    ${d ? shortKeySection(d.reqQuota) : ''}`;
 }
 
-function requestSection(r, q = { max: 0, used: 0, left: 0 }) {
-  const st = r?.status;
+function shortKeySection(q) {
+  if (!q) return '';
   let inner;
-  const banner = `${st === 'rejected' ? `<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--red));color:#fff">Permintaan sebelumnya ditolak${r.note ? ': ' + esc(r.note) : '.'}</p>` : ''}${st === 'revoked' ? '<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Key khusus sebelumnya sudah dicabut admin.</p>' : ''}`;
-  if (st === 'pending') inner = `<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Menunggu persetujuan admin (diajukan ${fmtDate(r.createdAt)}).</p><p class="mt-2 text-xs leading-5 text-muted">Alasanmu: ${esc(r.reason)}</p>`;
-  else if (st === 'approved') inner = `<p class="mt-3 text-xs font-bold text-ok">Disetujui admin. Ini key khususmu:</p>
-      <div class="code-url mt-2 flex items-center gap-2 py-2.5 pl-3.5 pr-2.5"><code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-[12px]">${esc(KS.show.__req ? r.key : mask(r.key))}</code>
-        <button id="kr-eye" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a79fcb] hover:bg-white/10 hover:text-white" aria-label="Tampilkan key">${icon(KS.show.__req ? 'EyeOff' : 'Eye', 'h-4 w-4')}</button>
-        <button id="kr-copy" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a79fcb] hover:bg-white/10 hover:text-white" aria-label="Salin key">${icon('Copy', 'h-4 w-4')}</button></div>
-      ${r.note ? `<p class="mt-2 text-xs text-muted">Catatan admin: ${esc(r.note)}</p>` : ''}
-      <p class="mt-2 text-xs leading-5 text-muted">Pakai seperti key biasa: <code class="font-mono font-bold text-fg">?apikey=KEY</code>. Key ini dikelola admin dan bisa dicabut kapan saja.</p>`;
-  else if (!q.max) inner = `${banner}<p class="mt-3 text-xs leading-5 text-muted">Akunmu belum diberi izin meminta key khusus. Hubungi admin kalau kamu memerlukannya.</p>`;
-  else if (q.left <= 0) inner = `${banner}<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Jatah permintaan habis (${q.used} dari ${q.max}). Hubungi admin untuk menambah jatah.</p>`;
-  else inner = `${banner}
-      <p class="mt-3 text-xs leading-5 text-muted">Perlu key khusus, misalnya untuk aplikasi publik atau endpoint yang dikunci admin? Ajukan di sini, admin akan meninjau. Sisa jatah permintaan: <b>${q.left}</b> dari ${q.max}.</p>
-      <textarea id="kr-reason" class="input mt-3 min-h-[84px] w-full" maxlength="400" placeholder="Untuk apa key ini dipakai? (minimal 10 karakter)" aria-label="Alasan">${esc(KS.draft)}</textarea>
-      <button id="kr-send" class="btn btn-ghost btn-sm mt-3 w-full sm:w-auto">${icon('Send', 'h-3.5 w-3.5')} Ajukan key khusus</button>`;
-  return `<section class="card mt-5 p-6 sm:p-7" aria-labelledby="pf-req"><h2 id="pf-req" class="text-lg">Minta key khusus</h2>${inner}</section>`;
+  if (!q.max) inner = '<p class="mt-3 text-xs leading-5 text-muted">Akunmu belum diberi izin membuat key pendek. Hubungi admin kalau kamu memerlukannya.</p>';
+  else if (q.left <= 0) inner = `<p class="mt-3 rounded-xl border-2 border-ink px-3 py-2 text-xs font-bold" style="background:rgb(var(--yellow));color:#14102b">Jatah ganti key habis (${q.used} dari ${q.max}). Hubungi admin untuk menambah jatah.</p>`;
+  else inner = `<p class="mt-3 text-xs leading-5 text-muted">Ganti key panjang jadi key pendek buatanmu sendiri, 6–24 karakter (huruf kecil, angka, <code class="font-mono">_</code> atau <code class="font-mono">-</code>). Key lama langsung tidak berlaku. Sisa jatah ganti: <b>${q.left}</b> dari ${q.max}.</p>
+      <div class="mt-3 flex flex-col gap-2 sm:flex-row"><div class="input flex flex-1 items-center gap-1 px-3"><span class="font-mono text-sm font-bold text-muted">sam_</span><input id="ck-input" class="min-w-0 flex-1 bg-transparent py-2 font-mono text-sm outline-none" type="text" maxlength="24" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="budi2026" aria-label="Key pendek" value="${esc(KS.draft)}"></div>
+      <button id="ck-save" class="btn btn-gold btn-sm">${icon('KeyRound', 'h-4 w-4')} Ganti key</button></div>
+      <p class="mt-2 text-xs leading-5 text-muted">Key pendek lebih mudah ditebak orang. Pakai campuran huruf dan angka, jangan nama atau tanggal lahir saja.</p>`;
+  return `<section class="card mt-5 p-6 sm:p-7" aria-labelledby="pf-short"><h2 id="pf-short" class="text-lg">Key pendek</h2>${inner}</section>`;
 }
 
 async function loadKeys() {
@@ -165,14 +157,14 @@ export function bindProfile() {
     if (!confirm(`Hapus key "${k.name}"? Bot yang memakainya akan ditolak.`)) return;
     try { KS.newKey = ''; apply(await deleteUserKey(k.id)); toast('Key dihapus'); } catch (err) { toast(err.message); }
   }));
-  $('kr-eye')?.addEventListener('click', () => { KS.show.__req = !KS.show.__req; window.__render?.({ silent: true }); });
-  $('kr-copy')?.addEventListener('click', (e) => copyWithFlash(e.currentTarget, KS.data.request.key, icon('Check', 'h-4 w-4 text-ok')));
-  $('kr-reason')?.addEventListener('input', (e) => { KS.draft = e.target.value; });
-  $('kr-send')?.addEventListener('click', async (e) => {
-    const reason = $('kr-reason').value.trim();
-    if (reason.length < 10) return toast('Tulis alasan minimal 10 karakter.');
+  $('ck-input')?.addEventListener('input', (e) => { KS.draft = e.target.value; });
+  $('ck-save')?.addEventListener('click', async (e) => {
+    const v = $('ck-input').value.trim().toLowerCase().replace(/^sam_/, '');
+    if (!/^[a-z0-9_-]{6,24}$/.test(v)) return toast('Key pendek harus 6–24 karakter: huruf kecil, angka, _ atau -.');
+    if (!confirm('Ganti API key jadi sam_' + v + '? Key lama langsung tidak berlaku, bot yang memakainya harus diperbarui.')) return;
     e.currentTarget.disabled = true;
-    try { apply(await requestSpecialKey(reason)); KS.draft = ''; toast('Permintaan terkirim ke admin'); } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
+    try { const d = await setCustomKey(v); KS.data = d; KS.draft = ''; keyVisible = true; toast('API key diganti'); window.__render?.({ silent: true }); }
+    catch (err) { toast(err.message); e.currentTarget.disabled = false; }
   });
   refreshIcons();
 }
