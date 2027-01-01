@@ -94,16 +94,14 @@ export async function regenerateKey() {
   return d.user;
 }
 
-/* ---------- key tambahan & key pendek ---------- */
-async function getKeys() {
-  const r = await fetch('/api/auth/keys', { headers: authHeaders(), cache: 'no-store' });
+/* ---------- key pendek (hak & jatah diatur admin) ---------- */
+async function getQuota() {
+  const r = await fetch('/api/auth/key/quota', { headers: authHeaders(), cache: 'no-store' });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d.status === false) throw new Error(d.message || `Permintaan gagal (${r.status})`);
   return d;
 }
-export const loadUserKeys = () => getKeys();
-export const createUserKey = (name) => post('key/create', { name });
-export const deleteUserKey = (id) => post('key/delete', { id });
+export const loadKeyQuota = () => getQuota();
 export async function setCustomKey(key) {
   const d = await post('key/custom', { key });
   setSession(auth.token, d.user);

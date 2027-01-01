@@ -1,5 +1,5 @@
 import { esc, icon, refreshIcons } from './utils.js';
-import { auth, isLoggedIn, avatar, openLogin, logout, regenerateKey, refreshUser, copyWithFlash, toast, loadUserKeys, createUserKey, deleteUserKey, setCustomKey } from './auth.js';
+import { auth, isLoggedIn, avatar, openLogin, logout, regenerateKey, refreshUser, copyWithFlash, toast, loadKeyQuota, setCustomKey } from './auth.js';
 
 /* =========================================================
    PROFIL — /profile
@@ -12,21 +12,11 @@ const resetText = (secs) => {
   return h ? `${h} jam ${m} menit lagi` : `${Math.max(1, m)} menit lagi`;
 };
 let keyVisible = false;
-const KS = { data: null, busy: false, err: '', show: {}, newKey: '', draft: '' }; // key tambahan + permintaan key khusus
+const KS = { data: null, busy: false, err: '', draft: '' }; // jatah key pendek
 
 function keysSection() {
-  const d = KS.data;
-  const body = KS.err ? `<p class="mt-4 text-xs text-bad">${esc(KS.err)}</p>`
-    : !d ? '<p class="mt-4 text-xs text-muted">Memuat…</p>'
-    : `<p class="mt-1 text-xs leading-5 text-muted">Buat key terpisah untuk tiap bot atau aplikasi (maksimal ${d.max}). Semua key memakai kuota harian akunmu yang sama, dan bisa dihapus tanpa mengganggu key lain.</p>
-      <div class="mt-4 flex flex-col gap-2 sm:flex-row"><input id="kx-name" class="input flex-1" type="text" maxlength="40" placeholder="Nama key, mis. Bot Telegram" aria-label="Nama key"><button id="kx-new" class="btn btn-gold btn-sm" ${d.keys.length >= d.max ? 'disabled' : ''}>${icon('Plus', 'h-4 w-4')} Buat key</button></div>
-      ${KS.newKey ? `<p class="mt-3 text-xs font-bold text-ok">Key "${esc(KS.newKey)}" dibuat.</p>` : ''}
-      <div class="mt-4 grid gap-2">${d.keys.map((k) => `<div class="code-url flex items-center gap-2 py-2 pl-3.5 pr-2"><div class="min-w-0 flex-1"><p class="truncate text-[12px] font-extrabold">${esc(k.name)}</p><code class="block overflow-x-auto whitespace-nowrap text-[11px]">${esc(KS.show[k.id] ? k.key : mask(k.key))}</code></div>
-          <button data-kx-eye="${esc(k.id)}" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a79fcb] hover:bg-white/10 hover:text-white" aria-label="${KS.show[k.id] ? 'Sembunyikan' : 'Tampilkan'} key">${icon(KS.show[k.id] ? 'EyeOff' : 'Eye', 'h-4 w-4')}</button>
-          <button data-kx-copy="${esc(k.id)}" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a79fcb] hover:bg-white/10 hover:text-white" aria-label="Salin key">${icon('Copy', 'h-4 w-4')}</button>
-          <button data-kx-del="${esc(k.id)}" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#ff8a8a] hover:bg-white/10" aria-label="Hapus key ${esc(k.name)}">${icon('Trash2', 'h-4 w-4')}</button></div>`).join('') || '<p class="text-xs text-muted">Belum ada key tambahan.</p>'}</div>`;
-  return `<section class="card mt-5 p-6 sm:p-7" aria-labelledby="pf-keys"><h2 id="pf-keys" class="text-lg">Key tambahan</h2>${body}</section>
-    ${d ? shortKeySection(d.reqQuota) : ''}`;
+  if (KS.err) return `<section class="card mt-5 p-6 sm:p-7" aria-labelledby="pf-short"><h2 id="pf-short" class="text-lg">Key pendek</h2><p class="mt-3 text-xs text-bad">${esc(KS.err)}</p></section>`;
+  return KS.data ? shortKeySection(KS.data.reqQuota) : '';
 }
 
 function shortKeySection(q) {
@@ -44,7 +34,7 @@ function shortKeySection(q) {
 async function loadKeys() {
   if (KS.busy) return;
   KS.busy = true; KS.err = '';
-  try { KS.data = await loadUserKeys(); } catch (e) { KS.err = e.message; }
+  try { KS.data = await loadKeyQuota(); } catch (e) { KS.err = e.message; }
   KS.busy = false;
   window.__render?.({ silent: true });
 }
@@ -141,22 +131,6 @@ export function bindProfile() {
     catch (err) { toast(err.message); btn.disabled = false; }
   });
   if (KS.data === null && !KS.busy && !KS.err) loadKeys();
-  const apply = (d) => { KS.data = d; window.__render?.({ silent: true }); };
-  const find = (id) => KS.data?.keys.find((k) => k.id === id);
-  $('kx-new')?.addEventListener('click', async (e) => {
-    const name = $('kx-name').value.trim();
-    if (!name) return toast('Isi nama key dulu.');
-    e.currentTarget.disabled = true;
-    try { const d = await createUserKey(name); KS.newKey = name; KS.show = { [d.created.id]: true }; apply(d); toast('Key dibuat'); }
-    catch (err) { toast(err.message); e.currentTarget.disabled = false; }
-  });
-  document.querySelectorAll('[data-kx-eye]').forEach((b) => b.addEventListener('click', () => { KS.show[b.dataset.kxEye] = !KS.show[b.dataset.kxEye]; window.__render?.({ silent: true }); }));
-  document.querySelectorAll('[data-kx-copy]').forEach((b) => b.addEventListener('click', () => { const k = find(b.dataset.kxCopy); if (k) copyWithFlash(b, k.key, icon('Check', 'h-4 w-4 text-ok')); }));
-  document.querySelectorAll('[data-kx-del]').forEach((b) => b.addEventListener('click', async () => {
-    const k = find(b.dataset.kxDel); if (!k) return;
-    if (!confirm(`Hapus key "${k.name}"? Bot yang memakainya akan ditolak.`)) return;
-    try { KS.newKey = ''; apply(await deleteUserKey(k.id)); toast('Key dihapus'); } catch (err) { toast(err.message); }
-  }));
   $('ck-input')?.addEventListener('input', (e) => { KS.draft = e.target.value; });
   $('ck-save')?.addEventListener('click', async (e) => {
     const v = $('ck-input').value.trim().toLowerCase().replace(/^sam_/, '');
