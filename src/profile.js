@@ -1,5 +1,5 @@
 import { esc, icon, refreshIcons } from './utils.js';
-import { auth, isLoggedIn, avatar, openLogin, logout, regenerateKey, refreshUser, copyWithFlash, toast, loadKeyQuota, setCustomKey } from './auth.js';
+import { auth, isLoggedIn, avatar, openLogin, logout, regenerateKey, refreshUser, copyWithFlash, toast, loadKeyQuota, setCustomKey, confirmDialog } from './auth.js';
 
 /* =========================================================
    PROFIL — /profile
@@ -125,20 +125,23 @@ export function bindProfile() {
   $('pf-eye')?.addEventListener('click', () => { keyVisible = !keyVisible; window.__render?.({ silent: true }); });
   $('pf-copykey')?.addEventListener('click', (e) => copyWithFlash(e.currentTarget, auth.user.apikey, icon('Check', 'h-4 w-4 text-ok')));
   $('pf-regen')?.addEventListener('click', async (e) => {
-    if (!confirm('Buat ulang API key? Key lama langsung tidak berlaku, bot yang memakainya harus diperbarui.')) return;
-    const btn = e.currentTarget; btn.disabled = true;
+    const btn = e.currentTarget;
+    if (!(await confirmDialog({ title: 'Buat ulang API key?', message: 'Key lama langsung tidak berlaku. Bot atau script yang memakainya harus diperbarui dengan key yang baru.', confirmText: 'Ya, buat ulang', danger: true, iconName: 'RefreshCw' }))) return;
+    btn.disabled = true;
     try { await regenerateKey(); keyVisible = true; toast('API key baru dibuat'); }
     catch (err) { toast(err.message); btn.disabled = false; }
   });
   if (KS.data === null && !KS.busy && !KS.err) loadKeys();
   $('ck-input')?.addEventListener('input', (e) => { KS.draft = e.target.value; });
   $('ck-save')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
     const v = $('ck-input').value.trim().toLowerCase().replace(/^sam_/, '');
     if (!/^[a-z0-9_-]{6,24}$/.test(v)) return toast('Key pendek harus 6–24 karakter: huruf kecil, angka, _ atau -.');
-    if (!confirm('Ganti API key jadi sam_' + v + '? Key lama langsung tidak berlaku, bot yang memakainya harus diperbarui.')) return;
-    e.currentTarget.disabled = true;
+    const left = KS.data?.reqQuota?.left;
+    if (!(await confirmDialog({ title: 'Ganti API key?', code: 'sam_' + v, message: 'Key lama langsung tidak berlaku, bot atau script yang memakainya harus diperbarui.' + (left ? ` Ini memakai 1 jatah ganti (sisa ${left} sebelum ini).` : ''), confirmText: 'Ya, ganti key', iconName: 'KeyRound' }))) return;
+    btn.disabled = true;
     try { const d = await setCustomKey(v); KS.data = d; KS.draft = ''; keyVisible = true; toast('API key diganti'); window.__render?.({ silent: true }); }
-    catch (err) { toast(err.message); e.currentTarget.disabled = false; }
+    catch (err) { toast(err.message); btn.disabled = false; }
   });
   refreshIcons();
 }
