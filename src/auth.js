@@ -116,6 +116,51 @@ export function logout() {
   toast('Kamu sudah keluar');
 }
 
+/* ---------- dialog konfirmasi bertema (pengganti confirm() bawaan browser) ---------- */
+export function confirmDialog({ title = 'Yakin?', message = '', code = '', confirmText = 'Ya, lanjut', cancelText = 'Batal', danger = false, iconName = 'CircleHelp' } = {}) {
+  return new Promise((resolve) => {
+    document.getElementById('confirm-modal')?.remove();
+    const m = document.createElement('div');
+    m.id = 'confirm-modal'; m.className = 'amodal'; m.setAttribute('role', 'alertdialog'); m.setAttribute('aria-modal', 'true');
+    m.setAttribute('aria-labelledby', 'confirm-title'); m.setAttribute('aria-describedby', 'confirm-msg');
+    const tile = danger ? 'rgb(var(--red))' : 'rgb(var(--yellow))';
+    m.innerHTML = `<div class="amodal-bg" data-cno></div>
+      <div class="amodal-box card relative w-full max-w-md p-6 sm:p-7">
+        <span class="iconbox mb-4 h-12 w-12" style="--tile:${tile};--tile-fg:${danger ? '#fff' : '#14102b'}">${icon(iconName, 'h-5 w-5')}</span>
+        <h2 id="confirm-title" class="text-xl">${esc(title)}</h2>
+        ${code ? `<div class="code-url mt-3 overflow-x-auto py-2.5 px-3.5"><code class="whitespace-nowrap text-[13px]">${esc(code)}</code></div>` : ''}
+        <p id="confirm-msg" class="mt-3 text-sm leading-6 text-muted">${esc(message)}</p>
+        <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button type="button" class="btn btn-ghost btn-sm justify-center" data-cno>${esc(cancelText)}</button>
+          <button type="button" class="btn btn-sm justify-center ${danger ? '' : 'btn-gold'}" ${danger ? 'style="background:rgb(var(--red));color:#fff"' : ''} data-cyes>${esc(confirmText)}</button>
+        </div>
+      </div>`;
+    const prevFocus = document.activeElement;
+    let done = false;
+    const finish = (val) => {
+      if (done) return; done = true;
+      document.removeEventListener('keydown', onKey, true);
+      m.classList.remove('in');
+      setTimeout(() => { m.remove(); try { prevFocus?.focus?.(); } catch { /* abaikan */ } }, 300);
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      else if (e.key === 'Tab') { // fokus tetap di dalam dialog
+        const f = [...m.querySelectorAll('button')]; if (!f.length) return;
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    m.addEventListener('click', (e) => { if (e.target.closest('[data-cyes]')) finish(true); else if (e.target.closest('[data-cno]')) finish(false); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(m);
+    refreshIcons();
+    requestAnimationFrame(() => { m.classList.add('in'); m.querySelector('[data-cyes]')?.focus(); });
+  });
+}
+
 /* ---------- toast ---------- */
 export function toast(msg) {
   document.getElementById('toast')?.remove();
